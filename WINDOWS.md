@@ -54,7 +54,6 @@ powershell -ExecutionPolicy Bypass -File dist/install.ps1
 The Start Menu entry **Vive Pro 2 Driver Switcher** (or `switch-gui.exe` in the installation directory) opens a small window that reports which `viveVR` driver is currently registered and the state of HTC's VIVE Runtime Service, and switches between this driver and HTC's. Switching stops SteamVR, re-registers the chosen driver, and disables or re-enables the HTC service as needed. The window self-elevates (one UAC prompt) and logs every step.
 
 It can also set the display resolution mode (a combo of modes 0–5, the current mode is shown in the status panel). Applying a mode writes `vivepro2.resolution` in `Steam\config\steamvr.vrsettings`; the new mode is applied when SteamVR starts. SteamVR is **only stopped when it is running** — you are warned first (including that VR applications will be closed) — and when it is not running the setting is simply written for the next start. The switcher never launches SteamVR itself. Switching from a DSC mode (4/5) down to a low mode (0–3) shows the linkbox-power-cycle warning described under Known limitations.
->>>>>>> greendayle/master
 
 ## Prevent VIVE Console from capturing the headset
 
