@@ -4,9 +4,10 @@ use std::{marker::PhantomData, os::raw::c_char};
 use cppvtbl::VtableRef;
 use once_cell::sync::Lazy;
 use openvr::{
-	k_unBoolPropertyTag, k_unFloatPropertyTag, EPropertyWriteType, ETrackedDeviceProperty,
-	ETrackedPropertyError, IVRDriverInputVtable, IVRDriverInput_Version, IVRProperties,
-	IVRPropertiesVtable, IVRProperties_Version, PropertyWrite_t,
+	k_unBoolPropertyTag, k_unFloatPropertyTag, k_unInt32PropertyTag, EPropertyWriteType,
+	ETrackedDeviceProperty, ETrackedPropertyError, IVRDriverInputVtable,
+	IVRDriverInput_Version, IVRProperties, IVRPropertiesVtable, IVRProperties_Version,
+	PropertyWrite_t,
 };
 use tracing::{error, instrument, warn};
 
@@ -48,6 +49,7 @@ macro_rules! impl_setting {
 }
 impl_setting!(i32, GetInt32, SetInt32, 0);
 impl_setting!(bool, GetBool, SetBool, false);
+impl_setting!(f32, GetFloat, SetFloat, 0.0);
 
 const STRING_SIZE: usize = 65535;
 impl Setting<String> {
@@ -112,12 +114,14 @@ pub enum PropertyValue {
 	Float(f32),
 	FloatArray(Vec<f32>),
 	Bool(bool),
+	Int32(i32),
 }
 impl PropertyValue {
 	fn tag(&self) -> u32 {
 		match self {
 			Self::Float(_) | Self::FloatArray(_) => k_unFloatPropertyTag,
 			Self::Bool(_) => k_unBoolPropertyTag,
+			Self::Int32(_) => k_unInt32PropertyTag,
 		}
 	}
 	fn size(&self) -> u32 {
@@ -125,6 +129,7 @@ impl PropertyValue {
 			PropertyValue::Float(_) => 4,
 			PropertyValue::FloatArray(v) => 4 * v.len() as u32,
 			PropertyValue::Bool(_) => 1,
+			PropertyValue::Int32(_) => 4,
 		}
 	}
 	fn buf(&mut self) -> *mut c_void {
@@ -132,6 +137,7 @@ impl PropertyValue {
 			PropertyValue::Float(f) => (f as *mut f32).cast(),
 			PropertyValue::FloatArray(f) => f.as_mut_ptr().cast(),
 			PropertyValue::Bool(v) => (v as *mut bool).cast(),
+			PropertyValue::Int32(v) => (v as *mut i32).cast(),
 		}
 	}
 }

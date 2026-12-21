@@ -1,7 +1,6 @@
 {
 	"vivepro2": {
-		"resolution": 0,
-		"brightness": 130,
+		"resolution": 5,
 		"noiseCancel": false
 	}
 }
