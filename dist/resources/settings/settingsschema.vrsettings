@@ -25,6 +25,14 @@
 				"control": "toggle",
 				"label": "Microphone noise cancellation",
 				"text": "Suppress background noise on the headset microphone. Applies immediately."
+			},
+			{
+				"name": "/settings/vivepro2/useStockDisplay",
+				"type": "bool",
+				"control": "toggle",
+				"label": "Use stock lighthouse display (A/B)",
+				"text": "Use stock lighthouse projection and lens distortion instead of the custom display component. Restart SteamVR after changing this setting.",
+				"requires_restart": true
 			}
 		]
 	}

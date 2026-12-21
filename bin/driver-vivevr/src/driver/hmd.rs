@@ -25,7 +25,7 @@ use cppvtbl::{impl_vtables, HasVtable, VtableRef, WithVtables};
 use lens_distortion::{Eye, LensClient, LensLibrary, StubClient};
 use openvr::{ETrackedDeviceProperty, HmdVector2_t, IVRProperties, PropertyContainerHandle_t};
 use tracing::{error, info, instrument, warn};
-use vive_hid::{MAX_BRIGHTNESS, Mode, SteamDevice, ViveDevice};
+use vive_hid::{Mode, SteamDevice, ViveDevice, MAX_BRIGHTNESS};
 
 use crate::openvr::{
 	DistortionCoordinates_t, DriverPose_t, ETrackedDeviceClass, EVREye, EVRInitError,
@@ -102,10 +102,6 @@ fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
 			Property::new(
 				ETrackedDeviceProperty::Prop_ContainsProximitySensor_Bool,
 				PropertyValue::Bool(true),
-			),
-			Property::new(
-				ETrackedDeviceProperty::Prop_UserHeadToEyeDepthMeters_Float,
-				PropertyValue::Float(0.015),
 			),
 			// Only advertise the current mode's refresh rate. 90/120 is chosen by
 			// the resolution mode (vivepro2.resolution), not by a runtime selector,
@@ -552,9 +548,9 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		match thread::Builder::new()
 			.name("vive-status".to_owned())
 			.spawn(move || {
-				if let Err(err) = HmdInput::new(container)
-					.and_then(|input| run_status_updater(container, input, mode, device_index, &stop))
-				{
+				if let Err(err) = HmdInput::new(container).and_then(|input| {
+					run_status_updater(container, input, mode, device_index, &stop)
+				}) {
 					error!("status updater failed: {err}");
 				}
 			}) {
@@ -599,8 +595,11 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		if name == unsafe { CStr::from_ptr(IVRDisplayComponent_Version) } {
 			#[cfg(windows)]
 			if USE_STOCK_DISPLAY.get() {
-				info!("using stock hmd display (vivepro2.useStockDisplay)");
-				return real;
+				if !real.is_null() {
+					info!("using stock hmd display (vivepro2.useStockDisplay)");
+					return real;
+				}
+				warn!("stock hmd display is unavailable; using custom display");
 			}
 			info!("replacing hmd display");
 			self.display
