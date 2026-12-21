@@ -92,6 +92,10 @@ Toggle built-in microphone noise canceling
 
 Similar option exists in vive console
 
+`vivepro2.useStockDisplay`: `true/false`, disabled by default (Windows only)
+
+When enabled, SteamVR's stock lighthouse display component supplies projection and lens distortion instead of this driver's custom display component. This is an image-stretch A/B test intended for native display modes; restart SteamVR after changing it.
+
 IPD is handled live: the driver polls the headset's IPD sensor and writes `Prop_UserIpdMeters_Float` to the HMD property container whenever the value changes (logged as `ipd changed: ...` in `vrserver.txt`), so SteamVR's IPD setting and rendering follow the headset without a restart. The driver does not draw its own IPD overlay.
 
 ## Required kernel patches

@@ -98,6 +98,8 @@ Modes 1 and 5 received the most Windows testing. Mode 5 has four times as many p
 
 Microphone noise cancellation uses the `vivepro2.noiseCancel` setting documented in `README.md`. Display brightness is controlled live by the SteamVR brightness slider.
 
+For image-stretch A/B testing, set `vivepro2.useStockDisplay` to `true` and restart SteamVR. This delegates the complete display component to stock lighthouse; `false` restores the replacement's projection and distortion path. Start with native mode 4 or 5 because stock also controls the display dimensions in this configuration.
+
 ## DirectMode architecture
 
 The replacement supplies display geometry, lens distortion, and headset configuration. SteamVR's lighthouse driver supplies tracking, poses, swap textures, and `IVRDriverDirectModeComponent_009`.

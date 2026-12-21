@@ -36,6 +36,8 @@ use crate::openvr::{
 
 const HMD_RESOLUTION: Setting<i32> = setting!("vivepro2", "resolution");
 const NOISE_CANCEL: Setting<bool> = setting!("vivepro2", "noiseCancel");
+#[cfg(windows)]
+const USE_STOCK_DISPLAY: Setting<bool> = setting!("vivepro2", "useStockDisplay");
 // SteamVR's built-in HMD brightness slider writes this global setting; the
 // driver mirrors it onto the panel's setbrightness command in real time.
 const ANALOG_GAIN: Setting<f32> = setting!("steamvr", "analogGain");
@@ -595,6 +597,11 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		info!("getting {name:?} hmd component");
 		let real = self.real.GetComponent(pchComponentNameAndVersion);
 		if name == unsafe { CStr::from_ptr(IVRDisplayComponent_Version) } {
+			#[cfg(windows)]
+			if USE_STOCK_DISPLAY.get() {
+				info!("using stock hmd display (vivepro2.useStockDisplay)");
+				return real;
+			}
 			info!("replacing hmd display");
 			self.display
 		} else {

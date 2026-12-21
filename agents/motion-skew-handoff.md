@@ -326,5 +326,19 @@ Secondary cleanup: cache projection/inversion after configuration instead of rer
 `project()` for every distortion sample, and implement or delegate
 `ComputeInverseDistortion`.
 
-**Verification status:** the stock-display A/B has not yet been built or headset-tested;
-the precise shear mechanism remains unconfirmed.
+**Verification status:** the stock-display A/B switch cross-compiles and links for Windows;
+it has not been headset-tested, and the precise shear mechanism remains unconfirmed.
+
+### A/B switch for the next CI build
+
+`vivepro2.useStockDisplay` (Windows only, default `false`) now selects the two paths at
+runtime. `false` keeps the existing custom component; `true` returns the real stock
+component from `HmdDriver::GetComponent`. Restart SteamVR after changing it and test in
+native mode 4 or 5 first. The setting is in this driver's `default.vrsettings`, and the
+openhouse installer merges the same defaults into lighthouse's schema so the block exists
+with either lighthouse implementation. The merge preserves existing values and remains on
+uninstall for stock-lighthouse compatibility.
+
+Headset A/B: verify static orientation and winding, then compare yaw shear and pitch
+compression at identical render scale. Record the result before trying lower modes; stock
+also owns the display dimensions in this first configuration.

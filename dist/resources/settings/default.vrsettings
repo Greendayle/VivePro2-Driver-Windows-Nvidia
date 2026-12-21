@@ -1,6 +1,7 @@
 {
 	"vivepro2": {
 		"resolution": 5,
-		"noiseCancel": false
+		"noiseCancel": false,
+		"useStockDisplay": false
 	}
 }
