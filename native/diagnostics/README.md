@@ -6,6 +6,21 @@ The production driver uses SteamVR lighthouse for tracking and DirectMode 009, r
 
 Build outputs under each tool's `bin` and `build` directories are ignored.
 
+## Compositor frame-timing probe
+
+`frame-timing-probe` connects to the running SteamVR instance as a background application and writes `IVRCompositor_029` frame timings to CSV. It records pre/post-submit GPU work, compositor CPU/GPU stages, present and submit intervals, update/render offsets, presentation counters, headset position, and angular velocity. It is read-only and does not change headset initialization or rendering settings.
+
+Build and capture from the repository root:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File native/diagnostics/frame-timing-probe/build.ps1
+native/diagnostics/frame-timing-probe/bin/frame-timing-probe.exe --seconds 60 --output native/diagnostics/frame-timing-probe/bin/capture.csv
+```
+
+The current probe targets the `IVRCompositor_029` ABI used by the tested SteamVR 2.19 release. Its timing method is vtable slot 11; older interfaces need an explicit ABI review rather than blindly using that slot.
+
+Result: 5K/120 Hz captures showed late compositor scheduling even at zero angular velocity, while total GPU time remained below the 8.33 ms budget at p95/p99. Per-application `disableAsync` eliminated repeated presents. The shipped defaults were then verified without live overrides: all 3,720 captured frames were presented exactly once, with three dropped frames and no late render starts.
+
 ## DirectMode 009 proxy
 
 `directmode009-proxy` wraps the stock HTC `driver_viveVR.dll`. It translates SteamVR DirectMode 009 submit layers to HTC's 007 layout and logs presentation and frame-timing behavior.

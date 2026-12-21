@@ -62,6 +62,7 @@ fn brightness_from_gain(gain: f32) -> u8 {
 }
 
 fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
+	info!("setting display EDID D222:AA04");
 	// Vive Pro 2 4896x2448 (modes 4 @90 and 5 @120) needs DSC to fit the panel
 	// link. Exact params recovered from HTC ViveVRCompositor logs at BOTH refresh
 	// rates - identical: "Set DSC parameter: version = 17, sliceCount = 8,
@@ -113,6 +114,14 @@ fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
 			Property::new(
 				ETrackedDeviceProperty::Prop_DisplaySupportsRuntimeFramerateChange_Bool,
 				PropertyValue::Bool(false),
+			),
+			Property::new(
+				ETrackedDeviceProperty::Prop_EdidVendorID_Int32,
+				PropertyValue::Int32(0xD222),
+			),
+			Property::new(
+				ETrackedDeviceProperty::Prop_EdidProductID_Int32,
+				PropertyValue::Int32(0xAA04),
 			),
 			// DSC config (props 2110/2111/2112) that vrcompositor reads at mode-set.
 			Property::new(

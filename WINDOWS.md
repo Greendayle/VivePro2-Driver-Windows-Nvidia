@@ -71,6 +71,14 @@ This stops HTC runtime processes and disables the service, including across link
 
 Disable **Hardware-Accelerated GPU Scheduling (HAGS)** in Windows graphics settings and reboot after changing it. On the tested AMD system, HAGS produced repeated GPU-fence failures and substantially more compositor signal-thread timeouts.
 
+The installed defaults disable motion smoothing and asynchronous compositor compensation globally, and set `disableAsync` for SteamVR Home and Beat Saber. This prevents repeated warped frames. SteamVR exposes `disableAsync` only as an application-section setting; for another application, add its app key with the same value to `steamvr.vrsettings`:
+
+```json
+"steam.app.APP_ID": {
+    "disableAsync": true
+}
+```
+
 Leave VIVE Console closed and start SteamVR normally. The current HAGS and HTC runtime state can be checked in PowerShell:
 
 ```powershell
@@ -93,7 +101,7 @@ Change **SteamVR Settings → Vive Pro 2 → Resolution and refresh rate**, then
 | 4 | 4896x2448 | 90 Hz |
 | 5 | 4896x2448 | 120 Hz |
 
-Modes 1 and 5 received the most Windows testing. Mode 5 has four times as many pixels as mode 1. SteamVR Home showed much higher GPU load and reprojection at mode 5; lowering SteamVR Home's per-application render scale or using mode 1 gives it more frame-time headroom. Beat Saber performed substantially better than SteamVR Home in the measured mode 5 session.
+Modes 1 and 5 received the most Windows testing. Mode 5 has four times as many pixels as mode 1 and increases application GPU load. Frame-timing captures showed that random reprojection was linked to compositor scheduling and the asynchronous reprojection path; changing render scale did not reliably remove it. The default async-bypass configuration is the effective control for this symptom.
 
 Microphone noise cancellation uses the `vivepro2.noiseCancel` setting documented in `README.md`. Display brightness is controlled live by the SteamVR brightness slider.
 
@@ -103,13 +111,17 @@ For image-stretch A/B testing, set `vivepro2.useStockDisplay` to `true` and rest
 
 The replacement supplies display geometry, lens distortion, and headset configuration. SteamVR's lighthouse driver supplies tracking, poses, swap textures, and `IVRDriverDirectModeComponent_009`.
 
-`native/directmode009-proxy` is a separate diagnostic experiment for HTC's older DirectMode 007 interface. It is not required by the replacement and is not installed by `dist/install.ps1`.
+HTC's native 5K setup identifies the display as **VID 0xD222 / PID 0xAA04**, even though the HID JSON contains AA02. The replacement overrides the OpenVR EDID properties to AA04 before compositor initialization. Modes 4 and 5 use **DSC version 17, 8 slices, and outputBpp 128 (8 bpp)**, matching HTC's compositor. The mode-selection sequence is also the same: `wireless,0` → `dtd,MODE` → `chipreset`. HTC's 120 Hz setup uses 0.008333 seconds from vsync to photons, matching the replacement.
 
-`native/hvr-init-probe` contains initialization and compositor-protocol probes used during reverse engineering. These diagnostics are also unnecessary for normal use.
+The AA04 build was verified at native 5K/120 Hz: all 3,721 captured frames were presented exactly once, with six dropped frames and no late render starts or compositor updates.
+
+`native/diagnostics/directmode009-proxy` is a separate diagnostic experiment for HTC's older DirectMode 007 interface. It is not required by the replacement and is not installed by `dist/install.ps1`.
+
+`native/diagnostics/hvr-init-probe` contains initialization and compositor-protocol probes used during reverse engineering. These diagnostics are also unnecessary for normal use.
 
 ## Known limitations
 
-- Windows support remains experimental; some dropped/reprojected frames and compositor signal-thread warnings remain.
+- Windows support remains experimental; some dropped frames and compositor signal-thread warnings remain. Async reprojection is disabled by default for SteamVR Home and Beat Saber, while other applications need their own `disableAsync` section.
 - A display-mode change requires a SteamVR restart.
 - **Modes 4 and 5 (DSC) are not yank-proof.** Power-cycling the link box or unplugging the HMD cable during a DSC session leaves the headset black; tracking can stay alive. Recovery is a SteamVR restart. Modes 0–3 recover in place after a reconnect, which makes them the safer daily choice if you disconnect the headset.
 - **Switching from a DSC mode (4/5) down to a low mode (0–3) can require a link box power-cycle.** After a DSC session the HMD's video bridge latches in DSC operation; low modes then stay black and no software-side fix is known (SteamVR restarts do not help, and HTC's own runtime cannot clear it either). A link box power-cycle restores all modes. Switching low → DSC is unaffected.
