@@ -280,3 +280,51 @@ is **not** the motion-skew source. Full detail + verdict: `motion-skew-resolutio
    suppress `IVRDriverDirectModeComponent`, not to touch `IVRDisplayComponent`.
 3. Only then propose a **minimal** change and a single user test (the user wears the
    HMD). An A/B of the V-flip consistency is the obvious candidate, but gate it on 1+2.
+
+---
+
+## 10. Fresh review (2026-12-21): delegate the stock display on Windows
+
+The highest-value next A/B is now **returning the real stock-lighthouse
+`IVRDisplayComponent_003` on Windows**, initially in native mode 5. This supersedes the
+more indirect lens-parameter search above.
+
+- `HmdDriver::GetComponent` already obtains `real = self.real.GetComponent(...)`, then
+  discards it for the display interface and returns `self.display` (`hmd.rs` L595-604).
+  The live baseline probe established that the real component is skew-free. Returning
+  `real` therefore tests the complete custom projection/distortion path in one step,
+  without another geometry guess. Default mode 5 is native 4896x2448, so its stock
+  window/viewport/render-target sizes should already match.
+- Openhouse demonstrates the same architecture: its stock-device proxy delegates every
+  component unchanged (`/mnt/android/openhouse/src/openvr/stock_hmd.cpp` L504).
+- If the A/B removes the skew, keep full delegation for native modes. For lower modes,
+  use a forwarding display that keeps custom `GetWindowBounds`,
+  `GetRecommendedRenderTargetSize`, and `GetEyeOutputViewport`, but delegates
+  `GetProjectionRaw`, `ComputeDistortion`, and `ComputeInverseDistortion` to stock.
+  This also retires the custom Windows sret shim, the wrapper's right-eye sentinel,
+  and its unimplemented inverse-distortion path.
+- If the skew persists with the real display, compare the remaining HMD property
+  overrides in `set_hmd_properties`, especially `Prop_UserHeadToEyeDepthMeters_Float`;
+  the custom display geometry is then no longer the differentiator.
+
+### DLL finding: do not blindly add grow/enlarge transforms
+
+Static disassembly of the shipped `LibLensDistortion.dll` shows that `distortUV` already
+performs UV/pixel conversion using its configured resolution, principal-point and
+enlarge-ratio normalization, and an output-Y reversal. `getEnlargeRatio` is therefore
+not evidence of a missing normalization around `distortUV`; adding another transform
+risks applying it twice.
+
+If the custom lens path must remain, capture and compare the exact stock/wrapper feeds:
+the JSON passed to `loadJsonStr`, the arguments and outputs of stock
+`ComputeDistortion`, and direct `distortUV` calls at the same UVs. Compare full 2-D
+grids for both eyes, not only the center column. In particular, verify whether the
+stock lighthouse calibration JSON and the wrapper's HTC HID
+`inhouse_lens_correction` JSON differ byte-for-byte.
+
+Secondary cleanup: cache projection/inversion after configuration instead of rerunning
+`project()` for every distortion sample, and implement or delegate
+`ComputeInverseDistortion`.
+
+**Verification status:** the stock-display A/B has not yet been built or headset-tested;
+the precise shear mechanism remains unconfirmed.
