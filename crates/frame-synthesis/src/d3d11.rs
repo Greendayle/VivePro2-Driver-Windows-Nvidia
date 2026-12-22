@@ -7,6 +7,11 @@ use windows::Win32::Foundation::{E_POINTER, S_FALSE};
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCompile, D3DCOMPILE_OPTIMIZATION_LEVEL3};
 use windows::Win32::Graphics::Direct3D11::*;
 
+mod depth_pose;
+pub use depth_pose::{D3d11DepthPoseVectorGenerator, DepthPoseVectorInput};
+#[cfg(test)]
+mod device_tests;
+
 const THREAD_GROUP_SIZE: u32 = 8;
 const MAX_THREAD_GROUPS: u32 = 65_535;
 
@@ -69,6 +74,7 @@ pub struct MotionVectorSynthesis<'a> {
 pub enum Error {
 	ZeroSize,
 	TooManyThreadGroups,
+	HoleRadiusTooLarge,
 	ReadbackQueueFull,
 	Windows(WindowsError),
 	ShaderCompilation { code: HRESULT, diagnostics: String },
@@ -81,6 +87,7 @@ impl fmt::Display for Error {
 			Self::TooManyThreadGroups => {
 				f.write_str("output dimensions exceed D3D11 dispatch limits")
 			}
+			Self::HoleRadiusTooLarge => f.write_str("depth/pose hole radius exceeds 16 pixels"),
 			Self::ReadbackQueueFull => f.write_str("all luminance readback slots are in flight"),
 			Self::Windows(error) => error.fmt(f),
 			Self::ShaderCompilation { code, diagnostics } => {
@@ -254,6 +261,14 @@ fn compile_shader(
 	source: &[u8],
 	name: PCSTR,
 ) -> Result<windows::Win32::Graphics::Direct3D::ID3DBlob, Error> {
+	compile_shader_entry(source, name, s!("main"))
+}
+
+fn compile_shader_entry(
+	source: &[u8],
+	name: PCSTR,
+	entry: PCSTR,
+) -> Result<windows::Win32::Graphics::Direct3D::ID3DBlob, Error> {
 	let mut bytecode = None;
 	let mut compiler_errors = None;
 	let result = unsafe {
@@ -263,7 +278,7 @@ fn compile_shader(
 			name,
 			None,
 			None,
-			s!("main"),
+			entry,
 			s!("cs_5_0"),
 			D3DCOMPILE_OPTIMIZATION_LEVEL3,
 			0,

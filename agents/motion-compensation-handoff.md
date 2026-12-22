@@ -1,10 +1,10 @@
 # Motion compensation / frame synthesis — offline architecture hand-off
 
-**Status:** the CPU reference, initial D3D11 compute backend, and pass-through DirectMode 009
-adapter are implemented and compile for Windows. HLSL compilation and histogram reduction
-have run under Wine. No D3D11 device execution, HMD, or runtime presentation has validated
-the frame-flow model. The direction remains a vendor-neutral synthesis core using OpenXR's
-`XR_EXT_frame_synthesis` contract, with OpenVR compatibility retained.
+**Status:** the CPU reference, D3D11 compute backends, and pass-through DirectMode 009 adapter
+are implemented and compile for Windows. Seven Windows tests, including synthetic D3D11
+device execution and pixel readback, pass under Wine. No HMD or native SteamVR presentation
+has validated the live frame-flow model. The direction remains a vendor-neutral synthesis core
+using OpenXR's `XR_EXT_frame_synthesis` contract, with OpenVR compatibility retained.
 
 ## Executive summary
 
@@ -151,7 +151,7 @@ buffer layouts, and determine whether source HLSL, DXBC, or only debug names are
 
 ## 6. OpenXR vendor-neutral contract
 
-Provided SDK: `/mnt/android/openxr-sdk`, OpenXR 1.1.65.
+Provided SDK: `openxr-sdk`, OpenXR 1.1.65.
 
 `XR_EXT_frame_synthesis` (`include/openxr/openxr.h:6770-6802`) extends each
 `XrCompositionLayerProjectionView` with:
@@ -306,14 +306,22 @@ nearest-hole heuristic with a higher-quality filter.
 
 ### D3D11 scene processing
 
-`crates/frame-synthesis/src/d3d11.rs` now provides two backends over a caller-owned
-`ID3D11Device` and immediate `ID3D11DeviceContext`:
+`crates/frame-synthesis/src/d3d11.rs` now provides scene-processing backends over a
+caller-owned `ID3D11Device` and immediate `ID3D11DeviceContext`:
 
 - `D3d11MotionVectorSynthesizer` accepts color and motion-vector SRVs plus an output UAV.
   Embedded HLSL compiles through `D3DCompile` as `cs_5_0`; 8x8 compute groups use normalized
   top-left UVs, point-sampled vectors, motion scale/offset, bilinear color sampling, and
   transparent black outside the source. The 32-byte constant-buffer layout is checked at
   compile time. No texture allocation occurs per frame.
+- `D3d11DepthPoseVectorGenerator` (`d3d11/depth_pose.rs`) accepts source depth, row-major
+  rendered-world-from-clip and target-clip-from-world matrices, a caller-owned R32_UINT target
+  depth buffer, and a final motion-vector UAV. Its first two dispatches forward-splat source
+  samples, atomically select minimum target depth, and write backward `sourceUv - targetUv`
+  vectors. A third dispatch copies covered vectors and fills holes up to 16 pixels away while
+  preserving the nearest covered source UV. Scratch motion is cached and reallocated only when
+  dimensions change; the scratch SRV and final UAV are separate resources. Equal-depth vector
+  collisions remain order-dependent and need more coverage if real content exposes them.
 - `CompletionQuery` uses `D3D11_QUERY_EVENT` and `D3D11_ASYNC_GETDATA_DONOTFLUSH` for
   nonblocking completion polling.
 - `D3d11LuminanceSampler` samples at most a 128x128 grid into a 256-bin log2-luminance
@@ -332,9 +340,18 @@ dispatch. Before live integration with a shared immediate context, either save a
 the previous compute state or establish exclusive context ownership and synchronization.
 Clearing state alone does not preserve a caller's prior bindings.
 
-Both shaders compiled through Wine's `D3DCompile`; histogram reduction tests also passed.
-Run the Windows tests serially (`-- --test-threads=1`) because parallel Wine shader compiler
-calls were unstable. These tests do not execute a D3D11 device or validate rendered pixels.
+All shader entry points compiled through Wine's `D3DCompile`. Seven Windows tests pass under
+Wine with `--test-threads=1`, including actual D3D11 device execution and readback:
+
+- application-vector translation, bilinear source sampling, and transparent out-of-bounds pixels;
+- depth/pose translation matching every pixel of the CPU reference, including disocclusion fill,
+  with explicit generated-vector and target-depth-bit assertions;
+- asynchronous luminance submission, event-query completion, histogram readback, and reduction.
+
+Run Windows tests serially because parallel Wine shader compiler calls were unstable. The first
+Wine invocation immediately after rebuilding occasionally exits with status 53; rerunning the
+same test executable succeeds. These tests validate synthetic resources, not native SteamVR
+presentation or headset behavior.
 
 ### DirectMode 009 boundary
 
@@ -360,14 +377,12 @@ texture**. Therefore:
 
 ### Next integration steps
 
-1. Add a D3D11 depth/pose camera-vector pass and match it to the CPU reference on recorded
-   frames. Keep the application-vector shader for the compositor submission boundary.
-2. Add synthetic D3D11 device tests for pixel output, out-of-bounds behavior, event queries,
-   and asynchronous histogram readback before connecting live textures.
-3. Trace or hook the compositor's `Submit_TextureWithMotion` path to preserve application
+1. Trace or hook the compositor's `Submit_TextureWithMotion` path to preserve application
    vectors and frame-discontinuity flags.
-4. Add shared-texture open/cache, per-eye pose prediction, history invalidation, and
+2. Add shared-texture open/cache, per-eye pose prediction, history invalidation, and
    presentation accounting to the adapter. Keep processing disabled until these are complete.
-5. Validate native SteamVR motion smoothing first on hardware, then A/B any replacement
+3. Expand synthetic coverage with pure rotation, nonuniform-depth collisions, invalid depth,
+   scratch resizing, and recorded frames before live integration.
+4. Validate native SteamVR motion smoothing first on hardware, then A/B any replacement
    against it. Presentation timing, latency, visual correctness, and async behavior remain
    headset/GPU-runtime gated.
