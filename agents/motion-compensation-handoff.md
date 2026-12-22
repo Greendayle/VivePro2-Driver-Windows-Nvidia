@@ -1,8 +1,10 @@
 # Motion compensation / frame synthesis — offline architecture hand-off
 
-**Status:** static reverse engineering and API design only. No HMD or runtime execution has
-validated the frame-flow model. The immediate direction is a vendor-neutral synthesis core
-using OpenXR's `XR_EXT_frame_synthesis` contract, with OpenVR compatibility retained.
+**Status:** the CPU reference, initial D3D11 compute backend, and pass-through DirectMode 009
+adapter are implemented and compile for Windows. HLSL compilation and histogram reduction
+have run under Wine. No D3D11 device execution, HMD, or runtime presentation has validated
+the frame-flow model. The direction remains a vendor-neutral synthesis core using OpenXR's
+`XR_EXT_frame_synthesis` contract, with OpenVR compatibility retained.
 
 ## Executive summary
 
@@ -299,3 +301,73 @@ nearest-hole heuristic with a higher-quality filter.
 4. Reuse the MIT OpenXR layer graphics plumbing where applicable, preserving notices.
 5. Keep audio controls, hidden-area/inverse distortion, and automatic brightness as
    separate modules; none should be coupled to the frame-synthesis scheduler.
+
+## 11. Initial production backend (2026-12-22)
+
+### D3D11 scene processing
+
+`crates/frame-synthesis/src/d3d11.rs` now provides two backends over a caller-owned
+`ID3D11Device` and immediate `ID3D11DeviceContext`:
+
+- `D3d11MotionVectorSynthesizer` accepts color and motion-vector SRVs plus an output UAV.
+  Embedded HLSL compiles through `D3DCompile` as `cs_5_0`; 8x8 compute groups use normalized
+  top-left UVs, point-sampled vectors, motion scale/offset, bilinear color sampling, and
+  transparent black outside the source. The 32-byte constant-buffer layout is checked at
+  compile time. No texture allocation occurs per frame.
+- `CompletionQuery` uses `D3D11_QUERY_EVENT` and `D3D11_ASYNC_GETDATA_DONOTFLUSH` for
+  nonblocking completion polling.
+- `D3d11LuminanceSampler` samples at most a 128x128 grid into a 256-bin log2-luminance
+  histogram (range -16 through +16) using linear RGB coefficients. Four staging buffers and
+  event queries form a nonblocking readback ring. `try_read` returns newly completed
+  measurements; `latest_measurement` exposes the most recent result. Queue saturation is
+  reported as `ReadbackQueueFull` rather than forcing a CPU/GPU stall.
+
+The luminance backend is a measurement primitive only. It is not connected to panel
+brightness and does not yet implement smoothing, target exposure, night limits, or user
+policy. Input SRVs must expose linear color; an sRGB-view conversion policy must be explicit
+at integration.
+
+The compute calls clear the SRV/UAV/constant-buffer/sampler/shader slots they use after each
+dispatch. Before live integration with a shared immediate context, either save and restore
+the previous compute state or establish exclusive context ownership and synchronization.
+Clearing state alone does not preserve a caller's prior bindings.
+
+Both shaders compiled through Wine's `D3DCompile`; histogram reduction tests also passed.
+Run the Windows tests serially (`-- --test-threads=1`) because parallel Wine shader compiler
+calls were unstable. These tests do not execute a D3D11 device or validate rendered pixels.
+
+### DirectMode 009 boundary
+
+The Rust OpenVR bindings now advertise `IVRDriverDirectModeComponent_009` and include typed
+swap-texture, per-eye submission, throttling, and frame-timing payloads. Compile-time 64-bit
+sizes include `SubmitLayerPerEye_t` = 152 bytes. The added 009 pose-prediction field was
+missing from the previous 008 Rust/C++ mirror.
+
+`bin/driver-vivevr/src/driver/direct_mode.rs` wraps the existing lighthouse/openhouse
+DirectMode component and forwards its complete lifecycle. `HmdDriver::GetComponent` returns
+this adapter only when the underlying component exists. This establishes the future frame
+interception point while leaving swap-texture ownership and presentation with the current
+implementation. Scene processing is not enabled.
+
+A key API constraint: DirectMode 009 `SubmitLayerPerEye_t` contains color, optional depth,
+projection, rendered pose, and pose prediction time, but **no application motion-vector
+texture**. Therefore:
+
+- application-vector synthesis must hook the compositor's texture-with-motion submission
+  path before DirectMode submission, or use a compositor plugin;
+- the DirectMode adapter's native fallback must generate camera vectors from depth/pose;
+- simply enabling the current application-vector shader inside `SubmitLayer` cannot work.
+
+### Next integration steps
+
+1. Add a D3D11 depth/pose camera-vector pass and match it to the CPU reference on recorded
+   frames. Keep the application-vector shader for the compositor submission boundary.
+2. Add synthetic D3D11 device tests for pixel output, out-of-bounds behavior, event queries,
+   and asynchronous histogram readback before connecting live textures.
+3. Trace or hook the compositor's `Submit_TextureWithMotion` path to preserve application
+   vectors and frame-discontinuity flags.
+4. Add shared-texture open/cache, per-eye pose prediction, history invalidation, and
+   presentation accounting to the adapter. Keep processing disabled until these are complete.
+5. Validate native SteamVR motion smoothing first on hardware, then A/B any replacement
+   against it. Presentation timing, latency, visual correctness, and async behavior remain
+   headset/GPU-runtime gated.

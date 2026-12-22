@@ -1,3 +1,4 @@
+pub mod direct_mode;
 pub mod hmd;
 pub mod hmd_audio;
 pub mod hmd_input;

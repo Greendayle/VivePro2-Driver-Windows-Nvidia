@@ -2907,6 +2907,9 @@ namespace vr
 
 			// Hmd pose used to render this layer.
 			vr::HmdMatrix34_t mHmdPose;
+
+			// Time in seconds from now that mHmdPose was predicted to.
+			float flHmdPosePredictionTimeInSecondsFromNow;
 		};
 		virtual void SubmitLayer( const SubmitLayerPerEye_t( &perEye )[ 2 ] ) {}
 
@@ -2923,10 +2926,13 @@ namespace vr
 		virtual void PostPresent( const Throttling_t *pThrottling ) {}
 
 		/** Called to get additional frame timing stats from driver.  Check m_nSize for versioning (new members will be added to end only). */
-		virtual void GetFrameTiming( DriverDirectMode_FrameTiming *pFrameTiming ) {}
+		virtual void GetFrameTiming( DriverDirectMode_FrameTiming *pFrameTiming )
+		{
+			pFrameTiming->m_nReprojectionFlags = 0;
+		}
 	};
 
-	static const char *IVRDriverDirectModeComponent_Version = "IVRDriverDirectModeComponent_008";
+	static const char *IVRDriverDirectModeComponent_Version = "IVRDriverDirectModeComponent_009";
 
 }
 

@@ -35,10 +35,11 @@ local
 		'ID3D12CommandQueue *': '*const c_void',
 
 		'uint32_t (*)[2]': '*mut [u32; 2]',
-		'const vr::IVRDriverDirectModeComponent::SubmitLayerPerEye_t (&)[2]': '*const c_void',
+		'const vr::IVRDriverDirectModeComponent::SubmitLayerPerEye_t (&)[2]': '*const [DriverDirectMode_SubmitLayerPerEye_t; 2]',
 
-		'const vr::IVRDriverDirectModeComponent::SwapTextureSetDesc_t *': '*const c_void',
-		'vr::IVRDriverDirectModeComponent::SwapTextureSet_t *': '*mut c_void',
+		'const vr::IVRDriverDirectModeComponent::SwapTextureSetDesc_t *': '*const DriverDirectMode_SwapTextureSetDesc_t',
+		'vr::IVRDriverDirectModeComponent::SwapTextureSet_t *': '*mut DriverDirectMode_SwapTextureSet_t',
+		'const vr::IVRDriverDirectModeComponent::Throttling_t *': '*const DriverDirectMode_Throttling_t',
 	},
 	unions = {
 		'VREvent_Data_t': 'Union0',

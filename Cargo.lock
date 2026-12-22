@@ -826,6 +826,9 @@ dependencies = [
 [[package]]
 name = "frame-synthesis"
 version = "0.1.0"
+dependencies = [
+ "windows",
+]
 
 [[package]]
 name = "futures"

@@ -1589,7 +1589,7 @@ pub const ITrackedDeviceServerDriver_Version: *const c_char =
 	real_c_string!("ITrackedDeviceServerDriver_005");
 pub const IVRDisplayComponent_Version: *const c_char = real_c_string!("IVRDisplayComponent_003");
 pub const IVRDriverDirectModeComponent_Version: *const c_char =
-	real_c_string!("IVRDriverDirectModeComponent_008");
+	real_c_string!("IVRDriverDirectModeComponent_009");
 pub const IVRCameraComponent_Version: *const c_char = real_c_string!("IVRCameraComponent_003");
 pub const IServerTrackedDeviceProvider_Version: *const c_char =
 	real_c_string!("IServerTrackedDeviceProvider_004");
@@ -2061,6 +2061,36 @@ pub struct Compositor_BenchmarkResults {
 }
 #[derive(Clone, Copy)]
 #[repr(C)]
+pub struct DriverDirectMode_SwapTextureSetDesc_t {
+	pub nWidth: u32,
+	pub nHeight: u32,
+	pub nFormat: u32,
+	pub nSampleCount: u32,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct DriverDirectMode_SwapTextureSet_t {
+	pub rSharedTextureHandles: [SharedTextureHandle_t; 3],
+	pub unTextureFlags: u32,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct DriverDirectMode_SubmitLayerPerEye_t {
+	pub hTexture: SharedTextureHandle_t,
+	pub hDepthTexture: SharedTextureHandle_t,
+	pub bounds: VRTextureBounds_t,
+	pub mProjection: HmdMatrix44_t,
+	pub mHmdPose: HmdMatrix34_t,
+	pub flHmdPosePredictionTimeInSecondsFromNow: f32,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct DriverDirectMode_Throttling_t {
+	pub nFramesToThrottle: u32,
+	pub nAdditionalFramesToPredict: u32,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
 pub struct DriverDirectMode_FrameTiming {
 	pub m_nSize: u32,
 	pub m_nNumFramePresents: u32,
@@ -2068,6 +2098,11 @@ pub struct DriverDirectMode_FrameTiming {
 	pub m_nNumDroppedFrames: u32,
 	pub m_nReprojectionFlags: u32,
 }
+const _: [(); 16] = [(); std::mem::size_of::<DriverDirectMode_SwapTextureSetDesc_t>()];
+const _: [(); 32] = [(); std::mem::size_of::<DriverDirectMode_SwapTextureSet_t>()];
+const _: [(); 152] = [(); std::mem::size_of::<DriverDirectMode_SubmitLayerPerEye_t>()];
+const _: [(); 8] = [(); std::mem::size_of::<DriverDirectMode_Throttling_t>()];
+const _: [(); 20] = [(); std::mem::size_of::<DriverDirectMode_FrameTiming>()];
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct ImuSample_t {
@@ -2329,8 +2364,8 @@ pub trait IVRDriverDirectModeComponent {
 	fn CreateSwapTextureSet(
 		&self,
 		unPid: u32,
-		pSwapTextureSetDesc: *const c_void,
-		pOutSwapTextureSet: *mut c_void,
+		pSwapTextureSetDesc: *const DriverDirectMode_SwapTextureSetDesc_t,
+		pOutSwapTextureSet: *mut DriverDirectMode_SwapTextureSet_t,
 	);
 	fn DestroySwapTextureSet(&self, sharedTextureHandle: SharedTextureHandle_t);
 	fn DestroyAllSwapTextureSets(&self, unPid: u32);
@@ -2339,9 +2374,9 @@ pub trait IVRDriverDirectModeComponent {
 		sharedTextureHandles: *mut SharedTextureHandle_t,
 		pIndices: *mut [u32; 2],
 	);
-	fn SubmitLayer(&self, perEye: *const c_void);
+	fn SubmitLayer(&self, perEye: *const [DriverDirectMode_SubmitLayerPerEye_t; 2]);
 	fn Present(&self, syncTexture: SharedTextureHandle_t);
-	fn PostPresent(&self, pThrottling: *const c_void);
+	fn PostPresent(&self, pThrottling: *const DriverDirectMode_Throttling_t);
 	fn GetFrameTiming(&self, pFrameTiming: *mut DriverDirectMode_FrameTiming);
 }
 #[vtable]

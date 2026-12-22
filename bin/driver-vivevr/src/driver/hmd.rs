@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-	driver::{hmd_audio::{HmdAudioKeys, HmdAudioSettings}, hmd_input::HmdInput},
+	driver::{direct_mode::DirectModeAdapter, hmd_audio::{HmdAudioKeys, HmdAudioSettings}, hmd_input::HmdInput},
 	driver_context::get_interface,
 	driver_host::{hook_tracked_device_added, real_tracked_device_added},
 	setting,
@@ -30,8 +30,8 @@ use vive_hid::{Mode, SteamDevice, ViveDevice, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
 use crate::openvr::{
 	DistortionCoordinates_t, DriverPose_t, ETrackedDeviceClass, EVREye, EVRInitError,
 	ITrackedDeviceServerDriver, ITrackedDeviceServerDriverVtable, IVRDisplayComponent,
-	IVRDisplayComponentVtable, IVRDisplayComponent_Version, IVRServerDriverHost,
-	IVRServerDriverHostVtable, IVRServerDriverHost_Version,
+	IVRDisplayComponentVtable, IVRDisplayComponent_Version, IVRDriverDirectModeComponent_Version,
+	IVRServerDriverHost, IVRServerDriverHostVtable, IVRServerDriverHost_Version,
 };
 
 const HMD_RESOLUTION: Setting<i32> = setting!("vivepro2", "resolution");
@@ -341,6 +341,7 @@ impl IVRDisplayComponent for HmdDisplay {
 pub struct HmdDriver {
 	real: &'static VtableRef<ITrackedDeviceServerDriverVtable>,
 	display: *mut c_void,
+	direct_mode: OnceLock<usize>,
 	mode: Mode,
 	openhouse: AtomicBool,
 	status_updater_stop: Arc<AtomicBool>,
@@ -660,6 +661,13 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 			}
 			info!("replacing hmd display");
 			self.display
+		} else if name == unsafe { CStr::from_ptr(IVRDriverDirectModeComponent_Version) } {
+			if real.is_null() {
+				return real;
+			}
+			*self
+				.direct_mode
+				.get_or_init(|| DirectModeAdapter::wrap(real) as usize) as *mut c_void
 		} else {
 			real
 		}
@@ -702,6 +710,7 @@ fn wrap_hmd(
 	let hmd = Box::leak(Box::new(WithVtables::new(HmdDriver {
 		real: unsafe { VtableRef::from_raw(real) },
 		display: prepared.display,
+		direct_mode: OnceLock::new(),
 		mode: prepared.mode,
 		openhouse: AtomicBool::new(false),
 		status_updater_stop: Default::default(),
