@@ -1,0 +1,301 @@
+# Motion compensation / frame synthesis — offline architecture hand-off
+
+**Status:** static reverse engineering and API design only. No HMD or runtime execution has
+validated the frame-flow model. The immediate direction is a vendor-neutral synthesis core
+using OpenXR's `XR_EXT_frame_synthesis` contract, with OpenVR compatibility retained.
+
+## Executive summary
+
+HTC's supplied runtime contains two vendor-specific motion-estimation paths:
+
+- NVIDIA Optical Flow (NvOF), through D3D11 and D3D12.
+- AMD LiquidVR, through `amdlvr64.dll` and its `ALVRInit` factory. **`ALVR` in these
+  classes means AMD LiquidVR, not the open-source ALVR streaming project.**
+
+Reimplementing both vendor SDK paths is unnecessary for the first replacement. OpenXR SDK
+1.1.65 provides `XR_EXT_frame_synthesis`, a multi-vendor application/runtime contract with
+motion-vector and depth swapchains, pose delta, vector scaling, and relaxed application
+frame intervals. Use that contract for the internal input model and for a future OpenXR
+front end. The synthesis algorithm and presentation scheduler remain our responsibility.
+
+OpenXR is not a drop-in repair for OpenVR async presentation. OpenVR applications still
+need the existing SteamVR/DirectMode correctness work, and OpenXR applications can only use
+the extension when the active runtime actually implements it.
+
+## 1. HTC setting and IPC path
+
+Reference binaries under `/mnt/android/VIVEDriver/App/ViveVRRuntime/ViveVR/`.
+
+### Server
+
+`ViveVRServer.exe`, function `0x140029b80`:
+
+- Stores the flag in server object offset `+0x36cc`.
+- Builds a six-byte payload: two-byte `0x100a`, followed by a 32-bit flag.
+- Sends it to the compositor through server object `+0x3638`.
+- Logs `Send MotionCompensationFlag to compositor %d`.
+
+Callers are at `0x14002635b`, `0x14005383f`, and `0x140053d36`. The generic internal
+command handler also has a `DisableMC` debug command path.
+
+The compositor receive handler is **not yet identified**. A raw `0x100a` immediate search
+did not find a switch case; the two-byte value may be a wire header rather than a direct
+C++ switch discriminant. Do not assume the six-byte payload is a stable public protocol.
+
+### Compositor state
+
+Relevant RTTI classes in `ViveVRCompositor.exe`:
+
+- `Motion::IMotionCompensationHandler`
+- `Motion::D3D11MotionCompensationHandler`
+- `Motion::D3D12MotionCompensationHandler`
+- `Motion::IMotionEstimator`
+- `Motion::ALVRMotionEstimator` (AMD LiquidVR)
+- `Motion::D3D12MotionEstimator`
+
+There is also a `DisplaySettingHandler` string and a large `DisplaySetting` configuration
+path. Mapping the wire flag to the handler's mode field is still open.
+
+## 2. Recovered vtables
+
+Recovered by parsing MSVC RTTI type descriptors, complete object locators, and vtable
+back-pointers. Addresses are image VAs with the default image base.
+
+| Class | vtable | Slots |
+|---|---|---|
+| `IMotionCompensationHandler` | `0x1401bb200` | `0x1400b1bd0`, `0x14016cf44`, `0x14016cf44` |
+| `D3D11MotionCompensationHandler` | `0x1401b8800` | `0x1400aa5e0`, `0x1400ab830`, `0x1400abba0` |
+| `D3D12MotionCompensationHandler` | `0x1401b8b88` | `0x1400ae3b0`, `0x1400ab830`, `0x1400aed10` |
+| `ALVRMotionEstimator` | `0x1401b8928` | `0x1400ac4d0`, `0x1400acc20`, `0x1400ad3b0`, `0x1400acf00` |
+| `D3D12MotionEstimator` | `0x1401b8bd0` | `0x1400af180`, `0x1400af2c0`, `0x1400b0290`, `0x1400b0140` |
+
+Rizin/rz-ghidra names the third handler slot `virtual_16` (byte offset 0x10), consistent
+with three virtual methods including destruction/cleanup. Method names beyond that are
+inferred from behavior and should not be treated as original symbols.
+
+## 3. Vendor-specific initialization
+
+### AMD LiquidVR
+
+`ViveVRCompositor.exe`, `0x1400ac990`:
+
+1. Loads `amdlvr64.dll`.
+2. Resolves `ALVRInit` and initializes a factory.
+3. Creates an AMD LiquidVR D3D11 device.
+4. Creates a compute context and fence.
+5. Creates **two motion estimators**, one per eye, using the configured width/height.
+6. Queries each estimator's capabilities and rejects insufficient input dimensions.
+
+The estimator keeps a double-buffer selector at object offset `+0x220`. Its execute method
+accepts four texture-like arguments, binds internal resources, and toggles that selector.
+One path computes a dimension with `width * 0.03125` (1/32) and performs a fence wait.
+The exact semantic names of the four inputs are not yet proven; likely candidates must be
+checked against call sites rather than guessed from argument order.
+
+### NVIDIA
+
+Embedded source/assertion strings identify NVIDIA's NvOF SDK files and APIs:
+
+- `NvOFD3D11.cpp`, `NvOFD3D12.cpp`, `NvOFD3DCommon.cpp`.
+- `nvOFGetSurfaceFormat*D3D11/D3D12`.
+- `nvOFGetCaps`, `nvOFInit`, `nvOFExecute`, and `nvOFExecuteD3D12`.
+- Input/output format negotiation, output grid sizes, ROI support, and D3D12 fences.
+
+The compositor checks optical-flow support and a minimum driver version. Reusing the NvOF
+SDK is possible as a later optimization, but should not define the replacement's input
+format or scheduling contract.
+
+## 4. Handler frame-flow observations
+
+### D3D11 execute (`0x1400abba0`)
+
+- Runs its motion-vector processing when handler mode at `+0x10` equals `4`.
+- Uses a frame/eye selector at `+0x104`.
+- Processes two eyes in a loop.
+- Maps/copies estimator output, then unmaps it.
+- Uses dimensions rounded up to 16-pixel blocks.
+- Updates per-eye texture resources through a helper at `0x1400a9ed0`.
+
+This is evidence for block-based motion-vector postprocessing and double-buffered per-eye
+resources. It is not yet evidence for the complete final image-synthesis sequence.
+
+### D3D12 execute (`0x1400aed10`)
+
+- Selects an estimator using the same frame/eye selector at `+0x104`.
+- Calls its virtual execute method with several per-frame resources and a shared helper
+  object returned by `0x1400b1710`.
+
+The final color/depth/motion-vector composition and presentation call still need to be
+traced from these handlers' callers.
+
+## 5. Shader/procedure inventory
+
+No standalone shader files were shipped in the compositor Resources directory. Relevant
+procedures are embedded in the executable:
+
+| String | VA | Likely role (to verify) |
+|---|---:|---|
+| `DepthMapGenerator` | `0x1401c97a0` | Depth conversion/reprojection procedure |
+| `DepthMap` | `0x1401c97d8` | Depth resource |
+| `InitialMotionVector` | `0x1401ba7d0` | Camera/depth-derived initial vectors |
+| `MotionEstimator` | `0x1401c9698` | Vector estimation/refinement |
+| `LeftMotionVector` / `RightMotionVector` | `0x1401d1ad8` / `0x1401d1ae9` | Per-eye output/debug views |
+| `MotionVectors[0]` / `[1]` | several | Per-eye shader resource bindings |
+| `EnableContentDepth` | `0x14017fef8` | Application content-depth enable |
+| `Show Motion Vectors: %d` | `0x140187710` | Diagnostic visualization |
+
+Next RE step: identify the procedures containing these strings, recover their constant
+buffer layouts, and determine whether source HLSL, DXBC, or only debug names are embedded.
+
+## 6. OpenXR vendor-neutral contract
+
+Provided SDK: `/mnt/android/openxr-sdk`, OpenXR 1.1.65.
+
+`XR_EXT_frame_synthesis` (`include/openxr/openxr.h:6770-6802`) extends each
+`XrCompositionLayerProjectionView` with:
+
+- `motionVectorSubImage`.
+- `motionVectorScale` and `motionVectorOffset`.
+- `appSpaceDeltaPose`.
+- `depthSubImage`.
+- `minDepth`, `maxDepth`, `nearZ`, and `farZ`.
+- `XR_FRAME_SYNTHESIS_INFO_USE_2D_MOTION_VECTOR_BIT_EXT`.
+- `XR_FRAME_SYNTHESIS_INFO_REQUEST_RELAXED_FRAME_INTERVAL_BIT_EXT`.
+
+`XrFrameSynthesisConfigViewEXT` reports the recommended motion-vector image dimensions.
+`XR_FB_space_warp` is deprecated by this extension. `XR_KHR_composition_layer_depth` and
+`XR_MSFT_composition_layer_reprojection` provide simpler intermediate depth-reprojection
+options.
+
+The supplied HTC `ViveOpenXR.dll` advertises `XR_KHR_composition_layer_depth`; no
+`XR_EXT_frame_synthesis` or `XR_FB_space_warp` extension string was found. A couple of FB
+space-warp structure-name strings exist, but do not establish extension support.
+
+## 7. Recommended architecture
+
+Use a vendor-neutral internal frame structure mirroring `XrFrameSynthesisInfoEXT`:
+
+```text
+FrameSynthesisInput {
+    color[2], optional depth[2], optional app_motion_vectors[2],
+    rendered_view_pose[2], target_view_pose[2], app_space_delta_pose,
+    projection and depth conventions,
+    rendered_display_time, target_display_time,
+    flags { has_depth, has_app_motion_vectors, use_2d_motion_vectors,
+            request_relaxed_frame_interval }
+}
+```
+
+Components:
+
+1. **Synthesis core:** vendor-neutral compute shaders. Start with D3D11 because the current
+   Windows OpenVR path uses shared D3D textures and the test GPU is AMD. Keep D3D12/Vulkan
+   behind the same interface.
+2. **Motion-vector source:** consume application vectors when supplied. Add camera/depth
+   vector generation as the first fallback. Optical-flow estimation is a later optional
+   fallback for applications without depth/vectors.
+3. **Scheduler:** owns relaxed application cadence, target display times, history, and
+   exactly-once presentation accounting. Keep this separate from the shader algorithm.
+4. **OpenVR adapter:** preserves current applications. OpenVR supplies color, optional
+   depth, projection, and pose; it does not supply the full OpenXR frame-synthesis contract.
+5. **OpenXR adapter:** advertises `XR_EXT_frame_synthesis` only after swapchain formats,
+   timing, and presentation are implemented. An API layer alone cannot reliably add the
+   relaxed-frame-interval behavior to an unaware runtime.
+
+This keeps the OpenXR data model without requiring a full OpenXR runtime rewrite before
+the algorithm and scheduler can be tested.
+
+## 8. Offline implementation sequence
+
+1. Define `FrameSynthesisInput` and strict pose/depth/vector conventions.
+2. Recover the remaining HTC call chain and embedded shader layouts where useful.
+3. Implement a standalone D3D11 compute prototype with synthetic and recorded frames.
+4. Test pure camera rotation, translation with depth, disocclusion, missing depth, and
+   history reset numerically.
+5. Add frame scheduling with synthetic timestamps; test relaxed cadence and history resets.
+6. Only then connect the prototype to DirectMode 009 behind a disabled-by-default switch.
+7. Add the OpenXR adapter after the core and scheduler pass offline tests.
+
+## 9. Headset-gated validation
+
+- End-to-end photon latency and actual scanout cadence.
+- Judder, ghosting, disocclusion artifacts, and comfort.
+- Lens distortion/timewarp interaction.
+- Real application frame misses and recovery.
+- Async flags and presentation counters matching the selected mode.
+- GPU-specific formats, synchronization, and driver behavior.
+
+## Immediate next action
+
+Recover the D3D11 handler's callers and the four estimator input semantics, while defining
+the OpenXR-shaped standalone input API in parallel. This produces the integration boundary
+and a shader prototype without depending on HMD availability.
+
+## 10. Existing native contracts and offline reference implementation
+
+### OpenXR-MotionCompensation repository
+
+`/mnt/android/OpenXR-MotionCompensation` is an OpenXR API layer for **motion-rig pose
+compensation**. It modifies `xrLocateViews`, `xrLocateSpace`, and related poses to cancel
+physical simulator movement. It does not implement frame synthesis, depth reprojection,
+or optical flow. Its `.cs` files are C# IPC declarations, not compute shaders.
+
+Reusable components include the OpenXR API-layer dispatch framework and the MIT-licensed
+D3D11/D3D12 swapchain, shared-texture, and fence plumbing originally written by Matthieu
+Bucchianeri. The repository root is LGPL-2.1 while several graphics/framework files carry
+MIT notices, so reuse must preserve the per-file licenses.
+
+### OpenVR 2.18.4 native motion submission
+
+Current `/mnt/android/openvr` headers provide a native SteamVR path:
+
+- `VRTextureWithMotion_t`, extending pose + color + depth with a motion-vector texture and
+  application-space delta.
+- `Submit_TextureWithMotion = 0x200 | Submit_TextureWithPoseAndDepth`.
+- `Submit_FrameDiscontinuity` to prevent synthesis across history resets.
+- `steamvr.appMotionVectors`, depth-reprojection, motion-smoothing, and reference-alignment
+  settings.
+
+OpenVR's application-space delta is the inverse of OpenXR's `appSpaceDeltaPose`.
+SteamVR's built-in motion smoothing is therefore the preferred implementation on runtimes
+that support these submissions correctly. The replacement now enables `appMotionVectors`
+in its defaults while leaving motion smoothing disabled until its correctness is tested.
+
+The Rust OpenVR bindings were updated with these contracts. Their pre-existing pose/depth
+Rust structs omitted C++ base subobjects; those layouts were corrected and 64-bit sizes
+are checked at compile time (`WithMotion` = 200 bytes).
+
+### CPU reference crate
+
+`crates/frame-synthesis` is an executable, hardware-independent reference model:
+
+- `Image<Color>` and normalized top-left UV conventions.
+- `Mat4` clip/world transforms.
+- Application motion-vector sampling with scale/offset and bilinear color sampling.
+- Depth/pose fallback using forward splatting, a target depth buffer, nearest-color
+  disocclusion filling, and explicit uncovered-pixel accounting.
+- A relaxed application/synthesis scheduler with history-discontinuity reset.
+- `src/main.rs` exercises identity reprojection, translated camera depth, application
+  vectors, disocclusion filling, relaxed cadence, and history reset without a headset.
+
+Run:
+
+```sh
+cargo run -p frame-synthesis
+```
+
+This is a correctness model, not a production compositor. Forward splatting and bounded
+nearest-hole filling are intentionally simple. It does not yet estimate optical flow for
+independently moving objects, perform lens-distortion-aware warping, or access D3D shared
+textures. The D3D11 backend should reproduce the reference outputs before replacing the
+nearest-hole heuristic with a higher-quality filter.
+
+### Revised implementation order
+
+1. Validate native SteamVR motion smoothing and `Submit_TextureWithMotion` on the live
+   runtime before duplicating its algorithm.
+2. Use the CPU reference to define adapter semantics and regression cases.
+3. Implement D3D11 compute behind the same input contract for runtimes needing a fallback.
+4. Reuse the MIT OpenXR layer graphics plumbing where applicable, preserving notices.
+5. Keep audio controls, hidden-area/inverse distortion, and automatic brightness as
+   separate modules; none should be coupled to the frame-synthesis scheduler.

@@ -404,6 +404,8 @@ pub enum EVRSubmitFlags {
 	Submit_FrameDiscontinuty = 32,
 	Submit_VulkanTextureWithArrayData = 64,
 	Submit_GlArrayTexture = 128,
+	Submit_IsEgl = 256,
+	Submit_TextureWithMotion = 536,
 	Submit_Reserved2 = 32768,
 	Submit_Reserved3 = 65536,
 }
@@ -1713,6 +1715,7 @@ pub struct VRTextureBounds_t {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct VRTextureWithPose_t {
+	pub base: Texture_t,
 	pub mDeviceToAbsoluteTracking: HmdMatrix34_t,
 }
 #[derive(Clone, Copy)]
@@ -1725,13 +1728,31 @@ pub struct VRTextureDepthInfo_t {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct VRTextureWithDepth_t {
+	pub base: Texture_t,
 	pub depth: VRTextureDepthInfo_t,
 }
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct VRTextureWithPoseAndDepth_t {
+	pub base: VRTextureWithPose_t,
 	pub depth: VRTextureDepthInfo_t,
 }
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct VRTextureMotionInfo_t {
+	pub handle: *mut c_void,
+	pub mDeltaPose: HmdMatrix34_t,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct VRTextureWithMotion_t {
+	pub base: VRTextureWithPoseAndDepth_t,
+	pub motion: VRTextureMotionInfo_t,
+}
+const _: [(); 64] = [(); std::mem::size_of::<VRTextureWithPose_t>()];
+const _: [(); 96] = [(); std::mem::size_of::<VRTextureWithDepth_t>()];
+const _: [(); 144] = [(); std::mem::size_of::<VRTextureWithPoseAndDepth_t>()];
+const _: [(); 200] = [(); std::mem::size_of::<VRTextureWithMotion_t>()];
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct TrackedDevicePose_t {

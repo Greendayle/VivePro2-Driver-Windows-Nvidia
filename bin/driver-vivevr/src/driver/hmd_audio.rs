@@ -6,3 +6,35 @@ mod platform;
 mod platform;
 
 pub use platform::HmdAudioKeys;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HmdAudioSettings {
+	pub volume: u8,
+	pub mic_muted: bool,
+	pub volume_limit: bool,
+	pub volume_limit_percent: u8,
+}
+
+impl HmdAudioSettings {
+	pub fn capped_volume(self) -> u8 {
+		if self.volume_limit {
+			self.volume.min(self.volume_limit_percent)
+		} else {
+			self.volume
+		}
+	}
+
+	pub fn cap(self) -> u8 {
+		if self.volume_limit {
+			self.volume_limit_percent
+		} else {
+			100
+		}
+	}
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HmdAudioUpdate {
+	pub volume: Option<u8>,
+	pub mic_muted: Option<bool>,
+}

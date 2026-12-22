@@ -92,6 +92,8 @@ Toggle built-in microphone noise canceling
 
 Similar option exists in vive console
 
+Audio controls are available in the Vive Pro 2 SteamVR menu: `vivepro2.volume` (0–100, default 80), `vivepro2.micMuted`, `vivepro2.volumeLimit` (enabled by default), `vivepro2.volumeLimitPercent` (default 80), and `vivepro2.soundBoost`. Hardware volume and mute buttons update the corresponding settings. Windows uses the Vive Pro 2 WASAPI render/capture endpoints; Linux uses the headset ALSA mixer. Sound Boost is a separate high-impedance headphone output setting, not part of the volume limiter.
+
 `vivepro2.useStockDisplay`: `true/false`, disabled by default (Windows only)
 
 When enabled with openhouse, its proxied stock-lighthouse display component supplies projection and lens distortion instead of this driver's custom display component. This image-stretch A/B is disabled with stock lighthouse and intended for native display modes; restart SteamVR after changing it.

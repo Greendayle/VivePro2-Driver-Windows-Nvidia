@@ -13,7 +13,7 @@ Tested with SteamVR 2.19.7, a wired Vive Pro 2, and an AMD Radeon RX 7800 XT. St
 - Panel ready/standby handling and clean HID worker shutdown.
 - An installer (Inno Setup) that registers the replacement without replacing HTC or SteamVR binaries, plus a Start Menu switcher for moving between this driver and HTC's `viveVR`.
 
-Headset volume/microphone mixer controls, runtime refresh-rate switching, eye-tracked foveation, and hidden-area mesh generation are not implemented.
+Runtime refresh-rate switching, eye-tracked foveation, and hidden-area mesh generation are not implemented.
 
 ## Requirements
 
@@ -97,7 +97,9 @@ Change **SteamVR Settings → Vive Pro 2 → Resolution and refresh rate**, then
 
 Modes 1 and 5 received the most Windows testing. Mode 5 has four times as many pixels as mode 1 and increases application GPU load. Frame-timing captures showed that random reprojection was linked to compositor scheduling and the asynchronous reprojection path; changing render scale did not reliably remove it. The default async-bypass configuration is the effective control for this symptom.
 
-Microphone noise cancellation uses the `vivepro2.noiseCancel` setting documented in `README.md`. Display brightness is controlled live by the SteamVR brightness slider.
+Microphone noise cancellation uses the `vivepro2.noiseCancel` setting documented in `README.md`. Display brightness is controlled live by the SteamVR brightness slider. Playback volume, microphone mute, the configurable volume limit, and Sound Boost are available in the Vive Pro 2 menu and through the headset buttons.
+
+HTC's automatic brightness is content-driven: its compositor measures scene luminance and sends private control properties to its driver. A compatible replacement therefore needs a DirectMode texture-luminance sampler; the headset's thermal ADC and basic status reports do not provide that input.
 
 For image-stretch A/B testing with openhouse, set `vivepro2.useStockDisplay` to `true` and restart SteamVR. This returns the stock display pointer proxied by openhouse; `false` restores the replacement's projection and distortion path and is the default. Stock lighthouse ignores this experimental switch. Start with native mode 4 or 5 because the delegated component also controls display dimensions. Missing openhouse identification or a null component safely selects the custom display.
 
@@ -120,7 +122,7 @@ The Linux DRM patches do not need a Windows rewrite. Non-desktop classification 
 Current feature priorities are:
 
 1. **High:** motion compensation/async presentation correctness.
-2. **Next:** headset volume and mute controls in SteamVR's Vive Pro 2 menu.
+2. **Available:** headset volume, mute, volume limiting, and Sound Boost in SteamVR's Vive Pro 2 menu.
 3. **Planned:** eye tracking, eye-tracked foveation, and hidden-area mesh support.
 4. **Lower priority:** opt-in automatic brightness.
 
@@ -133,7 +135,6 @@ VIVE Console integration is covered by native replacement settings and is not a 
 - **Modes 4 and 5 (DSC) are not yank-proof.** Power-cycling the link box or unplugging the HMD cable during a DSC session leaves the headset black; tracking can stay alive. Recovery is a SteamVR restart. Modes 0–3 recover in place after a reconnect, which makes them the safer daily choice if you disconnect the headset.
 - **Switching from a DSC mode (4/5) down to a low mode (0–3) can require a link box power-cycle.** After a DSC session the HMD's video bridge latches in DSC operation; low modes then stay black and no software-side fix is known (SteamVR restarts do not help, and HTC's own runtime cannot clear it either). A link box power-cycle restores all modes. Switching low → DSC is unaffected.
 - SteamVR Home can be significantly more demanding at 4896x2448 than at 2448x1224.
-- HMD volume and mute buttons do not yet control the Windows mixer.
 - Vive Console and HTC OpenXR utilities require the HTC runtime service to be restored.
 - The SRanipal package contains Vive Pro Eye APIs, but eye tracking and foveated rendering are not integrated into this OpenVR driver.
 

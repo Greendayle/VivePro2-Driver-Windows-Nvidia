@@ -422,6 +422,12 @@ impl ViveDevice {
 			mute_mic: data[9] & 4 != 0,
 		}))
 	}
+	pub fn set_sound_boost(&self, enabled: bool) -> Result<(), Error> {
+		let mut data = [0u8; 56];
+		data[0] = 8;
+		data[4] = (!enabled) as u8;
+		self.write_feature(0x04, 0x2978, &data)
+	}
 	pub fn toggle_noise_canceling(&self, enabled: bool) -> Result<(), Error> {
 		const ENABLE: &[&[u8]] = &[
 			b"codecreg=9c9,80".as_slice(),

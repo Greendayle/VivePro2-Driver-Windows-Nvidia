@@ -180,6 +180,19 @@ struct VRTextureWithPoseAndDepth_t : public VRTextureWithPose_t
 	VRTextureDepthInfo_t depth;
 };
 
+struct VRTextureMotionInfo_t
+{
+	void *handle; // See ETextureType definition above
+	// Previous application space relative to the current application space. This is
+	// the inverse of OpenXR's XrFrameSynthesisInfoEXT::appSpaceDeltaPose.
+	HmdMatrix34_t mDeltaPose;
+};
+
+struct VRTextureWithMotion_t : public VRTextureWithPoseAndDepth_t
+{
+	VRTextureMotionInfo_t motion;
+};
+
 // 64-bit types that are part of public structures
 // that are replicated in shared memory.
 #if defined(__linux__) || defined(__APPLE__)
@@ -687,6 +700,9 @@ enum EVRSubmitFlags
 	// This flag can be combined with Submit_TextureWithPose to pass a VRTextureWithPoseAndDepth_t.
 	Submit_TextureWithDepth = 0x10,
 
+	// Specified for convenience when passing a VRTextureWithPoseAndDepth_t.
+	Submit_TextureWithPoseAndDepth = Submit_TextureWithPose | Submit_TextureWithDepth,
+
 	// Set to indicate a discontinuity between this and the last frame.
 	// This will prevent motion smoothing from attempting to extrapolate using the pair.
 	Submit_FrameDiscontinuty = 0x20,
@@ -696,6 +712,12 @@ enum EVRSubmitFlags
 
 	// If the texture pointer passed in is an OpenGL Array texture, set this flag
 	Submit_GlArrayTexture = 0x80,
+
+	// Set if the texture is an EGL texture and not an glX or wGL texture (Linux only, currently)
+	Submit_IsEgl = 0x100,
+
+	// Set to indicate that pTexture is a pointer to a VRTextureWithMotion_t.
+	Submit_TextureWithMotion = 0x200 | Submit_TextureWithPoseAndDepth,
 
 	// Do not use
 	Submit_Reserved2 = 0x08000,

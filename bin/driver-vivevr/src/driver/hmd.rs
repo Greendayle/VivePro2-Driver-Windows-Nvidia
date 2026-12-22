@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::{
-	driver::{hmd_audio::HmdAudioKeys, hmd_input::HmdInput},
+	driver::{hmd_audio::{HmdAudioKeys, HmdAudioSettings}, hmd_input::HmdInput},
 	driver_context::get_interface,
 	driver_host::{hook_tracked_device_added, real_tracked_device_added},
 	setting,
@@ -36,6 +36,11 @@ use crate::openvr::{
 
 const HMD_RESOLUTION: Setting<i32> = setting!("vivepro2", "resolution");
 const NOISE_CANCEL: Setting<bool> = setting!("vivepro2", "noiseCancel");
+const VOLUME: Setting<i32> = setting!("vivepro2", "volume");
+const MIC_MUTED: Setting<bool> = setting!("vivepro2", "micMuted");
+const VOLUME_LIMIT: Setting<bool> = setting!("vivepro2", "volumeLimit");
+const VOLUME_LIMIT_PERCENT: Setting<i32> = setting!("vivepro2", "volumeLimitPercent");
+const SOUND_BOOST: Setting<bool> = setting!("vivepro2", "soundBoost");
 #[cfg(windows)]
 const USE_STOCK_DISPLAY: Setting<bool> = setting!("vivepro2", "useStockDisplay");
 // SteamVR's built-in HMD brightness slider writes this global setting; the
@@ -365,6 +370,7 @@ fn run_status_updater(
 	// which the Video-settings brightness slider writes.
 	let mut last_brightness = brightness_from_gain(ANALOG_GAIN.get());
 	let mut last_nc = NOISE_CANCEL.get();
+	let mut last_sound_boost = SOUND_BOOST.get();
 	while !stop.load(Ordering::Relaxed) {
 		let brightness = brightness_from_gain(ANALOG_GAIN.get());
 		if brightness != last_brightness {
@@ -382,13 +388,34 @@ fn run_status_updater(
 				warn!("noise-cancel update failed: {e}");
 			}
 		}
+		let sound_boost = SOUND_BOOST.get();
+		if sound_boost != last_sound_boost {
+			last_sound_boost = sound_boost;
+			if let Err(e) = vive.set_sound_boost(sound_boost) {
+				warn!("sound-boost update failed: {e}");
+			}
+		}
 		match vive.read_status(500) {
 			Ok(Some(status)) => {
 				last_status = Instant::now();
 				if let Err(e) = input.update(&status) {
 					warn!("hmd input update failed: {e}")
 				}
-				audio_keys.update(status);
+				let audio_update = audio_keys.update(
+					status,
+					HmdAudioSettings {
+						volume: VOLUME.get().clamp(0, 100) as u8,
+						mic_muted: MIC_MUTED.get(),
+						volume_limit: VOLUME_LIMIT.get(),
+						volume_limit_percent: VOLUME_LIMIT_PERCENT.get().clamp(0, 100) as u8,
+					},
+				);
+				if let Some(volume) = audio_update.volume {
+					VOLUME.set(volume as i32);
+				}
+				if let Some(muted) = audio_update.mic_muted {
+					MIC_MUTED.set(muted);
+				}
 				if status.ipd != 0 && status.ipd != last_ipd {
 					// let initial = last_ipd == 0;
 					last_ipd = status.ipd;
@@ -499,6 +526,9 @@ fn wait_for_reconnect(vive: &mut ViveDevice, mode: Mode, stop: &AtomicBool) -> b
 			if let Err(e) = vive.toggle_noise_canceling(NOISE_CANCEL.get()) {
 				warn!("reconnect: noise-cancel re-apply failed: {e}");
 			}
+			if let Err(e) = vive.set_sound_boost(SOUND_BOOST.get()) {
+				warn!("reconnect: sound-boost re-apply failed: {e}");
+			}
 			if let Err(e) = vive.set_brightness(brightness_from_gain(ANALOG_GAIN.get())) {
 				warn!("reconnect: brightness re-apply failed: {e}");
 			}
@@ -509,6 +539,9 @@ fn wait_for_reconnect(vive: &mut ViveDevice, mode: Mode, stop: &AtomicBool) -> b
 	warn!("resuming status loop without bridge verification");
 	if let Err(e) = vive.toggle_noise_canceling(NOISE_CANCEL.get()) {
 		warn!("reconnect: noise-cancel re-apply failed: {e}");
+	}
+	if let Err(e) = vive.set_sound_boost(SOUND_BOOST.get()) {
+		warn!("reconnect: sound-boost re-apply failed: {e}");
 	}
 	if let Err(e) = vive.set_brightness(brightness_from_gain(ANALOG_GAIN.get())) {
 		warn!("reconnect: brightness re-apply failed: {e}");
@@ -720,6 +753,7 @@ pub fn prepare_hmd() -> Result<()> {
 		NOISE_CANCEL.set(nc);
 
 		vive.toggle_noise_canceling(nc)?;
+		vive.set_sound_boost(SOUND_BOOST.get())?;
 	}
 	{
 		// Brightness is driven at runtime by SteamVR's analog-gain slider

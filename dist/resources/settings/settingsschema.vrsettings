@@ -27,6 +27,54 @@
 				"text": "Suppress background noise on the headset microphone. Applies immediately."
 			},
 			{
+				"name": "/settings/vivepro2/volume",
+				"type": "int",
+				"control": "select",
+				"label": "Headset playback volume",
+				"text": "Headset speaker volume. Hardware volume buttons update this setting.",
+				"options": [
+					{ "value": "0", "label": "0%" }, { "value": "10", "label": "10%" },
+					{ "value": "20", "label": "20%" }, { "value": "30", "label": "30%" },
+					{ "value": "40", "label": "40%" }, { "value": "50", "label": "50%" },
+					{ "value": "60", "label": "60%" }, { "value": "70", "label": "70%" },
+					{ "value": "80", "label": "80%" }, { "value": "90", "label": "90%" },
+					{ "value": "100", "label": "100%" }
+				]
+			},
+			{
+				"name": "/settings/vivepro2/micMuted",
+				"type": "bool",
+				"control": "toggle",
+				"label": "Mute headset microphone",
+				"text": "Mute the Vive Pro 2 capture endpoint. The headset mute button also updates this setting."
+			},
+			{
+				"name": "/settings/vivepro2/volumeLimit",
+				"type": "bool",
+				"control": "toggle",
+				"label": "Volume limit",
+				"text": "Limit the maximum headset playback volume. Disable to allow the full volume range."
+			},
+			{
+				"name": "/settings/vivepro2/volumeLimitPercent",
+				"type": "int",
+				"control": "select",
+				"label": "Volume limit maximum",
+				"text": "Maximum playback volume while Volume limit is enabled.",
+				"options": [
+					{ "value": "20", "label": "20%" }, { "value": "40", "label": "40%" },
+					{ "value": "60", "label": "60%" }, { "value": "80", "label": "80%" },
+					{ "value": "100", "label": "100%" }
+				]
+			},
+			{
+				"name": "/settings/vivepro2/soundBoost",
+				"type": "bool",
+				"control": "toggle",
+				"label": "Sound Boost",
+				"text": "Increase output power for high-impedance headphones. Applies immediately."
+			},
+			{
 				"name": "/settings/vivepro2/useStockDisplay",
 				"type": "bool",
 				"control": "toggle",

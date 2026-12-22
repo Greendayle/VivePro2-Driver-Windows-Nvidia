@@ -7,6 +7,7 @@ use std::{
 	time::{Duration, Instant},
 };
 
+use super::{HmdAudioSettings, HmdAudioUpdate};
 use tracing::{info, warn};
 use vive_hid::HmdStatus;
 
@@ -127,25 +128,38 @@ impl HmdAudio {
 		unsafe { self.ioctl(SNDRV_CTL_IOCTL_ELEM_WRITE, value) }
 	}
 
-	fn step_volume(&self, delta: i64) -> Result<i64> {
+	fn set_volume(&self, percent: u8) -> Result<()> {
 		let info = self.info(SPEAKER_VOLUME)?;
 		let mut value = self.read(SPEAKER_VOLUME)?;
+		let target = info.min + (info.max - info.min) * percent.min(100) as i64 / 100;
 		let count = (info.count as usize).min(value.integer.len());
-		for channel in &mut value.integer[..count] {
-			*channel = (*channel + delta).clamp(info.min, info.max);
-		}
-		self.write(&mut value)?;
-		Ok(value.integer[0])
+		value.integer[..count].fill(target);
+		self.write(&mut value)
 	}
 
-	fn toggle_mic(&self) -> Result<bool> {
+	fn step_volume(&self, delta: i64, cap: u8) -> Result<u8> {
+		let info = self.info(SPEAKER_VOLUME)?;
+		let mut value = self.read(SPEAKER_VOLUME)?;
+		let maximum = info.min + (info.max - info.min) * cap.min(100) as i64 / 100;
+		let count = (info.count as usize).min(value.integer.len());
+		for channel in &mut value.integer[..count] {
+			*channel = (*channel + delta).clamp(info.min, maximum);
+		}
+		self.write(&mut value)?;
+		let percent = if info.max == info.min {
+			0
+		} else {
+			((value.integer[0] - info.min) * 100 / (info.max - info.min)) as u8
+		};
+		Ok(percent)
+	}
+
+	fn set_mic_muted(&self, muted: bool) -> Result<()> {
 		let info = self.info(MIC_SWITCH)?;
 		let mut value = self.read(MIC_SWITCH)?;
-		let enabled = value.integer[0] == 0;
 		let count = (info.count as usize).min(value.integer.len());
-		value.integer[..count].fill(enabled as i64);
-		self.write(&mut value)?;
-		Ok(!enabled)
+		value.integer[..count].fill((!muted) as i64);
+		self.write(&mut value)
 	}
 }
 
@@ -153,14 +167,25 @@ impl HmdAudio {
 pub struct HmdAudioKeys {
 	audio: Option<HmdAudio>,
 	repeat_at: Option<Instant>,
-
+	applied: Option<HmdAudioSettings>,
 	volume_up: bool,
 	volume_down: bool,
 	mute_mic: bool,
 }
 
 impl HmdAudioKeys {
-	pub fn update(&mut self, buttons: HmdStatus) {
+	pub fn update(&mut self, buttons: HmdStatus, settings: HmdAudioSettings) -> HmdAudioUpdate {
+		let mut update = HmdAudioUpdate::default();
+		if self.applied != Some(settings) {
+			let volume = settings.capped_volume();
+			let muted = settings.mic_muted;
+			self.with_audio(|audio| {
+				audio.set_volume(volume)?;
+				audio.set_mic_muted(muted)
+			});
+			self.applied = Some(settings);
+		}
+
 		let now = Instant::now();
 		let delta = buttons.volume_up as i64 - buttons.volume_down as i64;
 		let changed =
@@ -168,18 +193,30 @@ impl HmdAudioKeys {
 		if delta == 0 {
 			self.repeat_at = None;
 		} else if changed {
-			self.step_volume(delta);
+			update.volume = self.step_volume(delta, settings.cap());
 			self.repeat_at = Some(now + REPEAT_DELAY);
 		} else if self.repeat_at.is_some_and(|at| now >= at) {
-			self.step_volume(delta);
+			update.volume = self.step_volume(delta, settings.cap());
 			self.repeat_at = Some(now + REPEAT_INTERVAL);
+		}
+		if let Some(volume) = update.volume {
+			if let Some(applied) = &mut self.applied {
+				applied.volume = volume;
+			}
 		}
 		self.volume_up = buttons.volume_up;
 		self.volume_down = buttons.volume_down;
 		if buttons.mute_mic && !self.mute_mic {
-			self.toggle_mic();
+			let muted = !self.applied.unwrap_or(settings).mic_muted;
+			self.with_audio(|audio| audio.set_mic_muted(muted));
+			if let Some(applied) = &mut self.applied {
+				applied.mic_muted = muted;
+			}
+			update.mic_muted = Some(muted);
+			info!("hmd mic muted: {muted}");
 		}
 		self.mute_mic = buttons.mute_mic;
+		update
 	}
 
 	fn with_audio<T>(&mut self, f: impl FnOnce(&HmdAudio) -> Result<T>) -> Option<T> {
@@ -203,15 +240,11 @@ impl HmdAudioKeys {
 		}
 	}
 
-	fn step_volume(&mut self, delta: i64) {
-		if let Some(volume) = self.with_audio(|audio| audio.step_volume(delta)) {
-			info!("hmd volume: {volume}");
+	fn step_volume(&mut self, delta: i64, cap: u8) -> Option<u8> {
+		let volume = self.with_audio(|audio| audio.step_volume(delta, cap));
+		if let Some(volume) = volume {
+			info!("hmd volume: {volume}%");
 		}
-	}
-
-	fn toggle_mic(&mut self) {
-		if let Some(muted) = self.with_audio(|audio| audio.toggle_mic()) {
-			info!("hmd mic muted: {muted}");
-		}
+		volume
 	}
 }
