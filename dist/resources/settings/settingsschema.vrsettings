@@ -30,8 +30,8 @@
 				"name": "/settings/vivepro2/useStockDisplay",
 				"type": "bool",
 				"control": "toggle",
-				"label": "Use stock lighthouse display (A/B)",
-				"text": "Use stock lighthouse projection and lens distortion instead of the custom display component. Restart SteamVR after changing this setting.",
+				"label": "Use openhouse stock display (A/B)",
+				"text": "Experimental: use the stock display proxied by openhouse instead of the custom display component. Ignored with stock lighthouse. Restart SteamVR after changing this setting.",
 				"requires_restart": true
 			}
 		]

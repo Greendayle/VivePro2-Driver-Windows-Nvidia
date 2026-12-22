@@ -15,7 +15,7 @@ use crate::{
 	driver_context::get_interface,
 	driver_host::{hook_tracked_device_added, real_tracked_device_added},
 	setting,
-	settings::{set_properties, Property, PropertyValue, Setting, PROPERTIES},
+	settings::{set_properties, string_property, Property, PropertyValue, Setting, PROPERTIES},
 	Error, Result,
 };
 #[cfg(not(windows))]
@@ -25,7 +25,7 @@ use cppvtbl::{impl_vtables, HasVtable, VtableRef, WithVtables};
 use lens_distortion::{Eye, LensClient, LensLibrary, StubClient};
 use openvr::{ETrackedDeviceProperty, HmdVector2_t, IVRProperties, PropertyContainerHandle_t};
 use tracing::{error, info, instrument, warn};
-use vive_hid::{Mode, SteamDevice, ViveDevice, MAX_BRIGHTNESS};
+use vive_hid::{Mode, SteamDevice, ViveDevice, MAX_BRIGHTNESS, MIN_BRIGHTNESS};
 
 use crate::openvr::{
 	DistortionCoordinates_t, DriverPose_t, ETrackedDeviceClass, EVREye, EVRInitError,
@@ -51,14 +51,18 @@ fn map_eye(eye: EVREye) -> Eye {
 	}
 }
 
-/// Maps a SteamVR analog-gain value (0.0..=1.0) to the Vive Pro 2 brightness
-/// byte for real-time updates. The panel goes completely dark below ~8%, so
-/// the slider's full travel is mapped onto 10%..100% of panel brightness
-/// (13..130): a usable minimum at the bottom, full brightness at the top.
+fn normalized_gain(gain: f32) -> f32 {
+	if gain.is_finite() {
+		gain.clamp(0.0, 1.0)
+	} else {
+		1.0
+	}
+}
+
+/// HTC maps its 0–100% manual brightness setting to raw panel values 80–130.
 fn brightness_from_gain(gain: f32) -> u8 {
-	const MIN_FRACTION: f32 = 0.10;
-	let fraction = MIN_FRACTION + gain.clamp(0.0, 1.0) * (1.0 - MIN_FRACTION);
-	(fraction * (MAX_BRIGHTNESS as f32)).round() as u8
+	let range = (MAX_BRIGHTNESS - MIN_BRIGHTNESS) as f32;
+	(MIN_BRIGHTNESS as f32 + normalized_gain(gain) * range).round() as u8
 }
 
 fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
@@ -333,6 +337,7 @@ pub struct HmdDriver {
 	real: &'static VtableRef<ITrackedDeviceServerDriverVtable>,
 	display: *mut c_void,
 	mode: Mode,
+	openhouse: AtomicBool,
 	status_updater_stop: Arc<AtomicBool>,
 	status_updater_thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
@@ -545,6 +550,12 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		}
 		info!("hmd activated as device {unObjectId}");
 		let container = PROPERTIES.TrackedDeviceToPropertyContainer(unObjectId);
+		let driver_version = string_property(container, ETrackedDeviceProperty::Prop_DriverVersion_String);
+		let openhouse = driver_version.as_deref().is_some_and(|version| {
+			version == "openhouse" || version.starts_with("openhouse ")
+		});
+		self.openhouse.store(openhouse, Ordering::Relaxed);
+		info!("hmd display provider: {driver_version:?}; openhouse={openhouse}");
 		set_hmd_properties(container, self.mode);
 		if let Err(err) = ViveDevice::open_first().and_then(|vive| vive.set_panel_ready()) {
 			warn!("failed to enable hmd panel: {err}");
@@ -604,11 +615,15 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		if name == unsafe { CStr::from_ptr(IVRDisplayComponent_Version) } {
 			#[cfg(windows)]
 			if USE_STOCK_DISPLAY.get() {
-				if !real.is_null() {
-					info!("using stock hmd display (vivepro2.useStockDisplay)");
-					return real;
+				if self.openhouse.load(Ordering::Relaxed) {
+					if !real.is_null() {
+						info!("using openhouse stock hmd display (vivepro2.useStockDisplay)");
+						return real;
+					}
+					warn!("openhouse stock hmd display is unavailable; using custom display");
+				} else {
+					warn!("vivepro2.useStockDisplay requires openhouse; using custom display");
 				}
-				warn!("stock hmd display is unavailable; using custom display");
 			}
 			info!("replacing hmd display");
 			self.display
@@ -655,6 +670,7 @@ fn wrap_hmd(
 		real: unsafe { VtableRef::from_raw(real) },
 		display: prepared.display,
 		mode: prepared.mode,
+		openhouse: AtomicBool::new(false),
 		status_updater_stop: Default::default(),
 		status_updater_thread: Default::default(),
 	})));
@@ -709,7 +725,12 @@ pub fn prepare_hmd() -> Result<()> {
 		// Brightness is driven at runtime by SteamVR's analog-gain slider
 		// (steamvr.analogGain); apply the current value here and let the
 		// status-thread watcher keep it in sync.
-		let gain = ANALOG_GAIN.get().clamp(0.0, 1.0);
+		let configured_gain = ANALOG_GAIN.get();
+		let gain = normalized_gain(configured_gain);
+		if configured_gain != gain {
+			info!("normalizing steamvr.analogGain from {configured_gain} to {gain}");
+			ANALOG_GAIN.set(gain);
+		}
 		let brightness = brightness_from_gain(gain);
 		info!("display brightness: gain {gain:.3} -> {brightness}");
 		vive.set_brightness(brightness)?;

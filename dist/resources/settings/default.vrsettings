@@ -1,6 +1,7 @@
 {
 	"steamvr": {
 		"disableAsyncCompositor": true,
+		"disableAsync": true,
 		"motionSmoothing": false
 	},
 	"openvr.tool.steamvr_environments": {
@@ -12,6 +13,6 @@
 	"vivepro2": {
 		"resolution": 5,
 		"noiseCancel": false,
-		"useStockDisplay": true
+		"useStockDisplay": false
 	}
 }

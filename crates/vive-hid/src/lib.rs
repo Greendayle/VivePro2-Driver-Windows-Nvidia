@@ -38,7 +38,8 @@ pub fn get_hidapi() -> Result<&'static HidApi> {
 
 const STEAM_VID: u16 = 0x28de;
 const STEAM_PID: u16 = 0x2300;
-/// Maximum panel brightness accepted by the `setbrightness` command.
+/// Raw panel values used by HTC's 0–100% manual brightness control.
+pub const MIN_BRIGHTNESS: u8 = 80;
 pub const MAX_BRIGHTNESS: u8 = 130;
 
 #[derive(Deserialize, Debug)]

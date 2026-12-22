@@ -187,3 +187,27 @@ with `0xc0000409`/`ucrtbase.dll` — transient, not our DLL.)
 - Live `vivepro2.*` keys in `steamvr.vrsettings` that only the diagnostic
   build reads (`probeSeq`, `probeLateSeq`, `probeLateDelay`,
   `reprogramOnDeactivate`) are now inert — harmless, can be left or removed.
+
+## HTC HID parity audit (2026-12-22)
+
+Compared the shipped 2024 `driver_vive_lh.dll`, the old Windows capture in
+`vivectl Magic`, and the current `vive-hid` production path.
+
+- Normal wired mode selection is covered: `wireless,0` → `dtd,N` → `chipreset`.
+  The twelve noise-cancel codec writes and the LED/polling reports used by the
+  replacement match HTC's payloads. `mode,MST,DSC,AMDGPU` remains excluded from
+  production: it was not required by the normal wired-NVIDIA init and the earlier
+  `mode,0,0,0` probe was harmful to the latched bridge.
+- The old capture's third binary report is extended polling registration. Its
+  meaningful prefix enables polling and contains the ASCII selector `r_vive_b2`
+  at bytes 13–20. The remaining nonzero words include process heap pointers, so
+  replaying the captured 64 bytes would reproduce uninitialized memory. The
+  replacement currently sends only basic polling and does not register this
+  extended report. The capture's separate mode-8 report is also absent. These
+  occur in HTC's extended status/automatic-brightness sequence and were not added
+  to video initialization without a live compatibility test.
+- HTC's manual brightness setter accepts raw 50–150, while its 0–100% UI uses
+  only `raw = 80 + percentage / 2`, hence raw 80–130. Default 80% produces 120;
+  100% produces 130. Raw 130 is therefore 100%, not 130%. The replacement's old
+  13–130 mapping was corrected to this formula, and out-of-range persisted
+  `steamvr.analogGain` values are normalized to 0.0–1.0 at startup.

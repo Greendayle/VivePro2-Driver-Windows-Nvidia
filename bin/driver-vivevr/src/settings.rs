@@ -1,13 +1,13 @@
-use std::ffi::{c_void, CString};
+use std::ffi::{c_void, CStr, CString};
 use std::{marker::PhantomData, os::raw::c_char};
 
 use cppvtbl::VtableRef;
 use once_cell::sync::Lazy;
 use openvr::{
-	k_unBoolPropertyTag, k_unFloatPropertyTag, k_unInt32PropertyTag, EPropertyWriteType,
-	ETrackedDeviceProperty, ETrackedPropertyError, IVRDriverInputVtable,
+	k_unBoolPropertyTag, k_unFloatPropertyTag, k_unInt32PropertyTag, k_unStringPropertyTag,
+	EPropertyWriteType, ETrackedDeviceProperty, ETrackedPropertyError, IVRDriverInputVtable,
 	IVRDriverInput_Version, IVRProperties, IVRPropertiesVtable, IVRProperties_Version,
-	PropertyWrite_t,
+	PropertyRead_t, PropertyWrite_t,
 };
 use tracing::{error, instrument, warn};
 
@@ -150,6 +150,29 @@ impl Property {
 		Self { name, value }
 	}
 }
+pub fn string_property(container: u64, name: ETrackedDeviceProperty) -> Option<String> {
+	let mut value = [0u8; 256];
+	let mut batch = PropertyRead_t {
+		prop: name,
+		pvBuffer: value.as_mut_ptr().cast(),
+		unBufferSize: (value.len() - 1) as u32,
+		unTag: k_unStringPropertyTag,
+		unRequiredBufferSize: 0,
+		eError: ETrackedPropertyError::TrackedProp_Success,
+	};
+	let error = PROPERTIES.ReadPropertyBatch(container, &mut batch, 1);
+	if error != ETrackedPropertyError::TrackedProp_Success
+		|| batch.eError != ETrackedPropertyError::TrackedProp_Success
+	{
+		return None;
+	}
+	Some(
+		unsafe { CStr::from_ptr(value.as_ptr().cast()) }
+			.to_string_lossy()
+			.into_owned(),
+	)
+}
+
 pub fn set_properties(container: u64, mut props: Vec<Property>) {
 	let mut batch = Vec::with_capacity(props.len());
 	for prop in props.iter_mut() {

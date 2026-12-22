@@ -84,7 +84,7 @@ Reconfigures helmet to specified resolution/framerate before startup
 
 Similar to original vive console utility
 
-Display brightness is adjusted live with the SteamVR brightness slider, which writes the `steamvr.analogGain` setting; the driver mirrors it onto the panel. There is no `vivepro2.brightness` key.
+Display brightness is adjusted live with the SteamVR brightness slider, which writes the `steamvr.analogGain` setting; the driver mirrors it onto the panel. Values outside 0.0–1.0 are normalized at startup, so the UI maximum remains 100%. Matching HTC's manual control, 0–100% maps to raw panel values 80–130 (80% → 120, 100% → 130). There is no `vivepro2.brightness` key.
 
 `vivepro2.noiseCancel`: `true/false`, disabled by default
 
@@ -94,7 +94,7 @@ Similar option exists in vive console
 
 `vivepro2.useStockDisplay`: `true/false`, disabled by default (Windows only)
 
-When enabled, SteamVR's stock lighthouse display component supplies projection and lens distortion instead of this driver's custom display component. This is an image-stretch A/B test intended for native display modes; restart SteamVR after changing it.
+When enabled with openhouse, its proxied stock-lighthouse display component supplies projection and lens distortion instead of this driver's custom display component. This image-stretch A/B is disabled with stock lighthouse and intended for native display modes; restart SteamVR after changing it.
 
 IPD is handled live: the driver polls the headset's IPD sensor and writes `Prop_UserIpdMeters_Float` to the HMD property container whenever the value changes (logged as `ipd changed: ...` in `vrserver.txt`), so SteamVR's IPD setting and rendering follow the headset without a restart. The driver does not draw its own IPD overlay.
 
