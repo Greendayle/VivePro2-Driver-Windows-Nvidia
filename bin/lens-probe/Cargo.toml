@@ -1,0 +1,9 @@
+[package]
+name = "lens-probe"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lens-distortion = { path = "../../crates/lens-distortion" }
+vive-hid = { path = "../../crates/vive-hid" }
+serde_json = "1"

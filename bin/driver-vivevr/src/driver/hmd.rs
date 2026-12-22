@@ -25,7 +25,7 @@ use cppvtbl::{impl_vtables, HasVtable, VtableRef, WithVtables};
 use lens_distortion::{Eye, LensClient, LensLibrary, StubClient};
 use openvr::{ETrackedDeviceProperty, HmdVector2_t, IVRProperties, PropertyContainerHandle_t};
 use tracing::{error, info, instrument, warn};
-use vive_hid::{MAX_BRIGHTNESS, Mode, SteamDevice, ViveDevice};
+use vive_hid::{Mode, SteamDevice, ViveDevice, MAX_BRIGHTNESS};
 
 use crate::openvr::{
 	DistortionCoordinates_t, DriverPose_t, ETrackedDeviceClass, EVREye, EVRInitError,
@@ -36,6 +36,8 @@ use crate::openvr::{
 
 const HMD_RESOLUTION: Setting<i32> = setting!("vivepro2", "resolution");
 const NOISE_CANCEL: Setting<bool> = setting!("vivepro2", "noiseCancel");
+#[cfg(windows)]
+const USE_STOCK_DISPLAY: Setting<bool> = setting!("vivepro2", "useStockDisplay");
 // SteamVR's built-in HMD brightness slider writes this global setting; the
 // driver mirrors it onto the panel's setbrightness command in real time.
 const ANALOG_GAIN: Setting<f32> = setting!("steamvr", "analogGain");
@@ -60,6 +62,7 @@ fn brightness_from_gain(gain: f32) -> u8 {
 }
 
 fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
+	info!("setting display EDID D222:AA04");
 	// Vive Pro 2 4896x2448 (modes 4 @90 and 5 @120) needs DSC to fit the panel
 	// link. Exact params recovered from HTC ViveVRCompositor logs at BOTH refresh
 	// rates - identical: "Set DSC parameter: version = 17, sliceCount = 8,
@@ -101,10 +104,6 @@ fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
 				ETrackedDeviceProperty::Prop_ContainsProximitySensor_Bool,
 				PropertyValue::Bool(true),
 			),
-			Property::new(
-				ETrackedDeviceProperty::Prop_UserHeadToEyeDepthMeters_Float,
-				PropertyValue::Float(0.015),
-			),
 			// Only advertise the current mode's refresh rate. 90/120 is chosen by
 			// the resolution mode (vivepro2.resolution), not by a runtime selector,
 			// so a 90/120 dropdown would be a control that does nothing.
@@ -115,6 +114,14 @@ fn set_hmd_properties(container: PropertyContainerHandle_t, mode: Mode) {
 			Property::new(
 				ETrackedDeviceProperty::Prop_DisplaySupportsRuntimeFramerateChange_Bool,
 				PropertyValue::Bool(false),
+			),
+			Property::new(
+				ETrackedDeviceProperty::Prop_EdidVendorID_Int32,
+				PropertyValue::Int32(0xD222),
+			),
+			Property::new(
+				ETrackedDeviceProperty::Prop_EdidProductID_Int32,
+				PropertyValue::Int32(0xAA04),
 			),
 			// DSC config (props 2110/2111/2112) that vrcompositor reads at mode-set.
 			Property::new(
@@ -550,9 +557,9 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		match thread::Builder::new()
 			.name("vive-status".to_owned())
 			.spawn(move || {
-				if let Err(err) = HmdInput::new(container)
-					.and_then(|input| run_status_updater(container, input, mode, device_index, &stop))
-				{
+				if let Err(err) = HmdInput::new(container).and_then(|input| {
+					run_status_updater(container, input, mode, device_index, &stop)
+				}) {
 					error!("status updater failed: {err}");
 				}
 			}) {
@@ -595,6 +602,14 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		info!("getting {name:?} hmd component");
 		let real = self.real.GetComponent(pchComponentNameAndVersion);
 		if name == unsafe { CStr::from_ptr(IVRDisplayComponent_Version) } {
+			#[cfg(windows)]
+			if USE_STOCK_DISPLAY.get() {
+				if !real.is_null() {
+					info!("using stock hmd display (vivepro2.useStockDisplay)");
+					return real;
+				}
+				warn!("stock hmd display is unavailable; using custom display");
+			}
 			info!("replacing hmd display");
 			self.display
 		} else {
