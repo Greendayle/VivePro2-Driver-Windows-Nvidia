@@ -71,7 +71,7 @@ This stops HTC runtime processes and disables the service, including across link
 
 Disable **Hardware-Accelerated GPU Scheduling (HAGS)** in Windows graphics settings and reboot after changing it. On the tested AMD system, HAGS produced repeated GPU-fence failures and substantially more compositor signal-thread timeouts.
 
-The installed defaults disable motion smoothing, asynchronous compositor compensation, and async reprojection globally through `steamvr.disableAsync`. SteamVR Home and Beat Saber also retain explicit application-section defaults. An application section can override the global value when testing; no per-application setup is needed for normal use.
+The driver's installed defaults contain only `vivepro2.*` settings; they do not override global SteamVR or per-application sections. If you need the tested async-reprojection workaround, set `"steamvr"` `disableAsync` and `disableAsyncCompositor` to `true` and `motionSmoothing` to `false` in `C:\Program Files (x86)\Steam\config\steamvr.vrsettings`, optionally adding per-application `disableAsync` sections.
 
 Leave VIVE Console closed and start SteamVR normally. The current HAGS and HTC runtime state can be checked in PowerShell:
 
@@ -101,7 +101,7 @@ Microphone noise cancellation uses the `vivepro2.noiseCancel` setting documented
 
 HTC's automatic brightness is content-driven: its compositor measures scene luminance and sends private control properties to its driver. A compatible replacement therefore needs a DirectMode texture-luminance sampler; the headset's thermal ADC and basic status reports do not provide that input.
 
-For image-stretch A/B testing with openhouse, set `vivepro2.useStockDisplay` to `true` and restart SteamVR. This returns the stock display pointer proxied by openhouse; `false` restores the replacement's projection and distortion path and is the default. Stock lighthouse ignores this experimental switch. Start with native mode 4 or 5 because the delegated component also controls display dimensions. Missing openhouse identification or a null component safely selects the custom display.
+For image-stretch A/B testing, set `vivepro2.useStockDisplay` to `true` and restart SteamVR. This returns the underlying lighthouse driver's stock display component (stock lighthouse directly, or the stock display proxied by openhouse); `false` restores the replacement's projection and distortion path and is the default. Start with native mode 4 or 5 because the delegated component also controls display dimensions. A null component safely selects the custom display. No openhouse fork is required.
 
 ## DirectMode architecture
 
@@ -130,7 +130,7 @@ VIVE Console integration is covered by native replacement settings and is not a 
 
 ## Known limitations
 
-- Windows support remains experimental; some dropped frames and compositor signal-thread warnings remain. Async reprojection is disabled globally by default; an application-specific `disableAsync` section can override it when testing.
+- Windows support remains experimental; some dropped frames and compositor signal-thread warnings remain. Async reprojection is not disabled by the driver defaults; set `steamvr.disableAsync` (or a per-application `disableAsync` section) in `steamvr.vrsettings` if you need that workaround.
 - A display-mode change requires a SteamVR restart.
 - **Modes 4 and 5 (DSC) are not yank-proof.** Power-cycling the link box or unplugging the HMD cable during a DSC session leaves the headset black; tracking can stay alive. Recovery is a SteamVR restart. Modes 0–3 recover in place after a reconnect, which makes them the safer daily choice if you disconnect the headset.
 - **Switching from a DSC mode (4/5) down to a low mode (0–3) can require a link box power-cycle.** After a DSC session the HMD's video bridge latches in DSC operation; low modes then stay black and no software-side fix is known (SteamVR restarts do not help, and HTC's own runtime cannot clear it either). A link box power-cycle restores all modes. Switching low → DSC is unaffected.

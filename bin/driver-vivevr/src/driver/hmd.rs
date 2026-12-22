@@ -15,7 +15,7 @@ use crate::{
 	driver_context::get_interface,
 	driver_host::{hook_tracked_device_added, real_tracked_device_added},
 	setting,
-	settings::{set_properties, string_property, Property, PropertyValue, Setting, PROPERTIES},
+	settings::{set_properties, Property, PropertyValue, Setting, PROPERTIES},
 	Error, Result,
 };
 #[cfg(not(windows))]
@@ -193,6 +193,187 @@ unsafe extern "C" fn compute_distortion_cpp(
 	pResult
 }
 
+#[cfg(windows)]
+#[impl_vtables(IVRDisplayComponent)]
+struct StockDisplay {
+	real: &'static VtableRef<IVRDisplayComponentVtable>,
+	mode: Mode,
+}
+
+#[cfg(windows)]
+unsafe extern "C" fn stock_compute_distortion_cpp(
+	this: &VtableRef<IVRDisplayComponentVtable>,
+	pResult: *mut DistortionCoordinates_t,
+	eEye: EVREye,
+	fU: f32,
+	fV: f32,
+) -> *mut DistortionCoordinates_t {
+	let top = unsafe { &*(this as *const _ as *const WithVtables<StockDisplay>) };
+	let result = IVRDisplayComponent::ComputeDistortion(&**top, eEye, fU, fV);
+	unsafe { pResult.write(result) };
+	pResult
+}
+
+#[cfg(windows)]
+fn create_stock_display(real: *mut c_void, mode: Mode) -> *mut c_void {
+	let display = Box::leak(Box::new(WithVtables::new(StockDisplay {
+		real: unsafe { VtableRef::from_raw(real.cast()) },
+		mode,
+	})));
+	let generated = &IVRDisplayComponentVtableForStockDisplay;
+	let table = Box::leak(Box::new(IVRDisplayComponentVtable {
+		GetWindowBounds: generated.GetWindowBounds,
+		IsDisplayOnDesktop: generated.IsDisplayOnDesktop,
+		IsDisplayRealDisplay: generated.IsDisplayRealDisplay,
+		GetRecommendedRenderTargetSize: generated.GetRecommendedRenderTargetSize,
+		GetEyeOutputViewport: generated.GetEyeOutputViewport,
+		GetProjectionRaw: generated.GetProjectionRaw,
+		ComputeDistortion: unsafe {
+			std::mem::transmute::<ComputeDistortionCpp, _>(stock_compute_distortion_cpp)
+		},
+		ComputeInverseDistortion: generated.ComputeInverseDistortion,
+	}));
+	unsafe { (*display.vtables_mut()).0 = VtableRef::new(table) };
+	VtableRef::into_raw_mut(HasVtable::<IVRDisplayComponentVtable>::get_mut(display)) as *mut c_void
+}
+
+#[cfg(windows)]
+impl StockDisplay {
+	fn compute_distortion_real(
+		&self,
+		eEye: EVREye,
+		fU: f32,
+		fV: f32,
+	) -> DistortionCoordinates_t {
+		let raw = self.real.table().ComputeDistortion;
+		let call: ComputeDistortionCpp = unsafe { std::mem::transmute(raw) };
+		let mut result = std::mem::MaybeUninit::<DistortionCoordinates_t>::uninit();
+		unsafe { call(self.real, result.as_mut_ptr(), eEye, fU, fV) };
+		unsafe { result.assume_init() }
+	}
+}
+
+#[cfg(windows)]
+impl IVRDisplayComponent for StockDisplay {
+	fn GetWindowBounds(&self, pnX: *mut i32, pnY: *mut i32, pnWidth: *mut u32, pnHeight: *mut u32) {
+		static LOGGED: OnceLock<()> = OnceLock::new();
+		let (mut rx, mut ry, mut rw, mut rh) = (0i32, 0i32, 0u32, 0u32);
+		self.real
+			.GetWindowBounds(&mut rx, &mut ry, &mut rw, &mut rh);
+		let _ = LOGGED.get_or_init(|| {
+			info!(
+				"stock hmd display reports window bounds ({rx}, {ry}) {rw}x{rh}; using active mode {}x{}",
+				self.mode.width, self.mode.height
+			);
+		});
+		let Mode { width, height, .. } = self.mode;
+		unsafe {
+			*pnX = 0;
+			*pnY = 0;
+			*pnWidth = width;
+			*pnHeight = height;
+		}
+	}
+
+	fn IsDisplayOnDesktop(&self) -> bool {
+		self.real.IsDisplayOnDesktop()
+	}
+
+	fn IsDisplayRealDisplay(&self) -> bool {
+		self.real.IsDisplayRealDisplay()
+	}
+
+	fn GetRecommendedRenderTargetSize(&self, pnWidth: *mut u32, pnHeight: *mut u32) {
+		static LOGGED: OnceLock<()> = OnceLock::new();
+		let (mut rw, mut rh) = (0u32, 0u32);
+		self.real.GetRecommendedRenderTargetSize(&mut rw, &mut rh);
+		let mode = self.mode;
+		let _ = LOGGED.get_or_init(|| {
+			info!(
+				"stock hmd display reports recommended render target size {rw}x{rh}; using active mode {}x{}",
+				mode.width / 2,
+				mode.height
+			);
+		});
+		unsafe {
+			*pnWidth = mode.width / 2;
+			*pnHeight = mode.height;
+		}
+	}
+
+	fn GetEyeOutputViewport(
+		&self,
+		eEye: EVREye,
+		pnX: *mut u32,
+		pnY: *mut u32,
+		pnWidth: *mut u32,
+		pnHeight: *mut u32,
+	) {
+		static LOGGED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+		let index = if eEye == EVREye::Eye_Left { 0 } else { 1 };
+		if !LOGGED[index].swap(true, Ordering::Relaxed) {
+			let (mut rx, mut ry, mut rw, mut rh) = (0u32, 0u32, 0u32, 0u32);
+			self.real
+				.GetEyeOutputViewport(eEye, &mut rx, &mut ry, &mut rw, &mut rh);
+			info!(
+				"stock hmd display reports {eEye:?} viewport ({rx}, {ry}) {rw}x{rh}; using active mode viewport"
+			);
+		}
+		let Mode { width, height, .. } = self.mode;
+		unsafe {
+			*pnX = if eEye == EVREye::Eye_Left {
+				0
+			} else {
+				width / 2
+			};
+			*pnY = 0;
+			*pnWidth = width / 2;
+			*pnHeight = height;
+		}
+	}
+
+	fn GetProjectionRaw(
+		&self,
+		eEye: EVREye,
+		pfLeft: *mut f32,
+		pfRight: *mut f32,
+		pfTop: *mut f32,
+		pfBottom: *mut f32,
+	) {
+		self.real
+			.GetProjectionRaw(eEye, pfLeft, pfRight, pfTop, pfBottom);
+		static LOGGED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+		let index = if eEye == EVREye::Eye_Left { 0 } else { 1 };
+		if !LOGGED[index].swap(true, Ordering::Relaxed) {
+			let (left, right, top, bottom) = unsafe { (*pfLeft, *pfRight, *pfTop, *pfBottom) };
+			info!(
+				"stock hmd display {eEye:?} projection raw: left={left} right={right} top={top} bottom={bottom}"
+			);
+		}
+	}
+
+	fn ComputeDistortion(&self, eEye: EVREye, fU: f32, fV: f32) -> DistortionCoordinates_t {
+		// The compositor's warp convention in this driver pairs the top/bottom
+		// projection swap with an input V-flip (the custom display applies the
+		// same flip before calling the lens library). The stock lighthouse
+		// display already returns an upright Y-down curve, so flip V here to get
+		// the same orientation as the custom display.
+		self.compute_distortion_real(eEye, fU, 1.0 - fV)
+	}
+
+	fn ComputeInverseDistortion(
+		&self,
+		pResult: *mut HmdVector2_t,
+		eEye: EVREye,
+		unChannel: u32,
+		fU: f32,
+		fV: f32,
+	) -> i32 {
+		self.real
+			.ComputeInverseDistortion(pResult, eEye, unChannel, fU, fV)
+	}
+}
+
 #[cfg(not(windows))]
 fn create_display(lens: Rc<dyn LensClient>, mode: Mode) -> *mut c_void {
 	let display = Box::leak(Box::new(WithVtables::new(HmdDisplay { lens, mode })));
@@ -342,8 +523,8 @@ pub struct HmdDriver {
 	real: &'static VtableRef<ITrackedDeviceServerDriverVtable>,
 	display: *mut c_void,
 	direct_mode: OnceLock<usize>,
+	stock_display: OnceLock<usize>,
 	mode: Mode,
-	openhouse: AtomicBool,
 	status_updater_stop: Arc<AtomicBool>,
 	status_updater_thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
@@ -584,12 +765,6 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		}
 		info!("hmd activated as device {unObjectId}");
 		let container = PROPERTIES.TrackedDeviceToPropertyContainer(unObjectId);
-		let driver_version = string_property(container, ETrackedDeviceProperty::Prop_DriverVersion_String);
-		let openhouse = driver_version.as_deref().is_some_and(|version| {
-			version == "openhouse" || version.starts_with("openhouse ")
-		});
-		self.openhouse.store(openhouse, Ordering::Relaxed);
-		info!("hmd display provider: {driver_version:?}; openhouse={openhouse}");
 		set_hmd_properties(container, self.mode);
 		if let Err(err) = ViveDevice::open_first().and_then(|vive| vive.set_panel_ready()) {
 			warn!("failed to enable hmd panel: {err}");
@@ -649,15 +824,17 @@ impl ITrackedDeviceServerDriver for HmdDriver {
 		if name == unsafe { CStr::from_ptr(IVRDisplayComponent_Version) } {
 			#[cfg(windows)]
 			if USE_STOCK_DISPLAY.get() {
-				if self.openhouse.load(Ordering::Relaxed) {
-					if !real.is_null() {
-						info!("using openhouse stock hmd display (vivepro2.useStockDisplay)");
-						return real;
-					}
-					warn!("openhouse stock hmd display is unavailable; using custom display");
-				} else {
-					warn!("vivepro2.useStockDisplay requires openhouse; using custom display");
+				if !real.is_null() {
+					let wrapped = *self.stock_display.get_or_init(|| {
+						info!(
+							"using stock hmd display (vivepro2.useStockDisplay, mode {}x{})",
+							self.mode.width, self.mode.height
+						);
+						create_stock_display(real, self.mode) as usize
+					});
+					return wrapped as *mut c_void;
 				}
+				warn!("stock hmd display is unavailable; using custom display");
 			}
 			info!("replacing hmd display");
 			self.display
@@ -711,8 +888,8 @@ fn wrap_hmd(
 		real: unsafe { VtableRef::from_raw(real) },
 		display: prepared.display,
 		direct_mode: OnceLock::new(),
+		stock_display: OnceLock::new(),
 		mode: prepared.mode,
-		openhouse: AtomicBool::new(false),
 		status_updater_stop: Default::default(),
 		status_updater_thread: Default::default(),
 	})));

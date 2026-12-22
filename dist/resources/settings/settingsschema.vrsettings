@@ -75,11 +75,23 @@
 				"text": "Increase output power for high-impedance headphones. Applies immediately."
 			},
 			{
+				"name": "/settings/vivepro2/basestationPowerManagement",
+				"type": "int",
+				"control": "select",
+				"label": "Base station power management",
+				"text": "Driver-side base station power management. Disabled lets SteamVR handle power management; Sleep and Standby require Bluetooth on this PC.",
+				"options": [
+					{ "value": "0", "label": "Disabled" },
+					{ "value": "1", "label": "Sleep" },
+					{ "value": "2", "label": "Standby" }
+				]
+			},
+			{
 				"name": "/settings/vivepro2/useStockDisplay",
 				"type": "bool",
 				"control": "toggle",
-				"label": "Use openhouse stock display (A/B)",
-				"text": "Experimental: use the stock display proxied by openhouse instead of the custom display component. Ignored with stock lighthouse. Restart SteamVR after changing this setting.",
+				"label": "Use stock lighthouse display (A/B)",
+				"text": "Experimental: delegate projection and lens distortion to the underlying lighthouse display component instead of the custom display component. Falls back to the custom display if unavailable. Restart SteamVR after changing this setting.",
 				"requires_restart": true
 			}
 		]

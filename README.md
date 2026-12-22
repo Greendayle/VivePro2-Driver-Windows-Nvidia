@@ -96,7 +96,7 @@ Audio controls are available in the Vive Pro 2 SteamVR menu: `vivepro2.volume` (
 
 `vivepro2.useStockDisplay`: `true/false`, disabled by default (Windows only)
 
-When enabled with openhouse, its proxied stock-lighthouse display component supplies projection and lens distortion instead of this driver's custom display component. This image-stretch A/B is disabled with stock lighthouse and intended for native display modes; restart SteamVR after changing it.
+When enabled, the stock lighthouse display component supplied by the underlying tracking driver provides projection and lens distortion instead of this driver's custom display component. This works with stock lighthouse and with openhouse; it is an image-stretch A/B intended for native display modes. Restart SteamVR after changing it. If the underlying driver does not expose a display component, the custom display is used.
 
 IPD is handled live: the driver polls the headset's IPD sensor and writes `Prop_UserIpdMeters_Float` to the HMD property container whenever the value changes (logged as `ipd changed: ...` in `vrserver.txt`), so SteamVR's IPD setting and rendering follow the headset without a restart. The driver does not draw its own IPD overlay.
 

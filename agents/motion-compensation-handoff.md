@@ -260,8 +260,9 @@ Current `openvr` headers provide a native SteamVR path:
 
 OpenVR's application-space delta is the inverse of OpenXR's `appSpaceDeltaPose`.
 SteamVR's built-in motion smoothing is therefore the preferred implementation on runtimes
-that support these submissions correctly. The replacement now enables `appMotionVectors`
-in its defaults while leaving motion smoothing disabled until its correctness is tested.
+that support these submissions correctly. The driver defaults contain only `vivepro2.*`
+settings and deliberately do not override `steamvr.appMotionVectors` or other global/app
+SteamVR options; set those in `steamvr.vrsettings` when testing.
 
 The Rust OpenVR bindings were updated with these contracts. Their pre-existing pose/depth
 Rust structs omitted C++ base subobjects; those layouts were corrected and 64-bit sizes

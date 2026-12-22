@@ -333,19 +333,19 @@ it has not been headset-tested, and the precise shear mechanism remains unconfir
 
 `vivepro2.useStockDisplay` (Windows only, default `false`) now selects the two paths at
 runtime. `false` keeps the existing custom component; `true` returns the real stock
-component from `HmdDriver::GetComponent` **only when openhouse is identified**. Stock
-lighthouse always uses the custom path. Restart SteamVR after changing it and test in
-native mode 4 or 5 first. The setting is in this driver's `default.vrsettings`, and the
-openhouse installer merges the same defaults into lighthouse's schema so the block exists
-with either lighthouse implementation. The merge preserves existing values and remains on
-uninstall for stock-lighthouse compatibility.
+component from `HmdDriver::GetComponent` whenever the underlying driver exposes one
+(stock lighthouse directly, or the stock display proxied by openhouse). A null component
+falls back to the custom path with a warning. Restart SteamVR after changing it and test
+in native mode 4 or 5 first.
 
-Openhouse marks the proxied HMD's `Prop_DriverVersion_String` before its `Activate`
-returns, providing a race-free identification point. Its `GetComponent` forwarding is
-unchanged; only `GetPose` needs openhouse's MSVC/GCC adapter. Returning the display pointer
-directly avoids adding another C++ struct-return wrapper. Any future forwarding proxy for
-`ComputeDistortion` must preserve MSVC's hidden result-pointer ABI and must be compared
-against direct calls before use.
+The earlier openhouse-only identification gate (`Prop_DriverVersion_String` marker added
+by the XeonDead openhouse fork) was removed: official openhouse does not set that
+property, and the driver's own `default.vrsettings`/`settingsschema.vrsettings` expose
+the setting without any openhouse installer changes. Openhouse's `GetComponent` merely
+forwards the stock display pointer; only `GetPose` needs its MSVC/GCC adapter. Returning
+the display pointer directly avoids adding another C++ struct-return wrapper. Any future
+forwarding proxy for `ComputeDistortion` must preserve MSVC's hidden result-pointer ABI
+and must be compared against direct calls before use.
 
 Headset A/B: verify static orientation and winding, then compare yaw shear and pitch
 compression at identical render scale. Record the result before trying lower modes; stock
