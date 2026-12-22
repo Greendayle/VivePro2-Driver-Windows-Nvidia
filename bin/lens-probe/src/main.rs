@@ -1,13 +1,37 @@
-use std::{error::Error, fs};
+use std::{
+	error::Error,
+	fs, io,
+	path::{Path, PathBuf},
+};
 
 use lens_distortion::{Eye, LensClient, LensLibrary};
 use vive_hid::ViveDevice;
 
+fn find_stock_config() -> io::Result<PathBuf> {
+	let root = Path::new(r"C:\ProgramData\HTC\ViveSoftware\ViveVRRuntime\config\vive_lh");
+	for entry in fs::read_dir(root)? {
+		let entry = entry?;
+		if entry.file_type()?.is_dir() {
+			let config = entry.path().join("Config.json");
+			if config.is_file() {
+				return Ok(config);
+			}
+		}
+	}
+	Err(io::Error::new(
+		io::ErrorKind::NotFound,
+		format!(
+			"no Config.json found in a subdirectory of {}",
+			root.display()
+		),
+	))
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
 	let config = ViveDevice::open_first()?.read_config()?;
-	let stock: serde_json::Value = serde_json::from_str(&fs::read_to_string(
-		r"C:\ProgramData\HTC\ViveSoftware\ViveVRRuntime\config\vive_lh\49d53fe82522\Config.json",
-	)?)?;
+	let stock_path = find_stock_config()?;
+	println!("stock calibration: {}", stock_path.display());
+	let stock: serde_json::Value = serde_json::from_str(&fs::read_to_string(stock_path)?)?;
 	let stock_lens = &stock["inhouse_lens_correction"];
 	println!(
 		"calibration matches stock Config.json: {}",
