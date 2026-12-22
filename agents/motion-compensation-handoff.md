@@ -24,7 +24,7 @@ the extension when the active runtime actually implements it.
 
 ## 1. HTC setting and IPC path
 
-Reference binaries under `/mnt/android/VIVEDriver/App/ViveVRRuntime/ViveVR/`.
+Reference binaries under `VIVEDriver/App/ViveVRRuntime/ViveVR/`.
 
 ### Server
 
@@ -235,7 +235,7 @@ and a shader prototype without depending on HMD availability.
 
 ### OpenXR-MotionCompensation repository
 
-`/mnt/android/OpenXR-MotionCompensation` is an OpenXR API layer for **motion-rig pose
+`OpenXR-MotionCompensation` is an OpenXR API layer for **motion-rig pose
 compensation**. It modifies `xrLocateViews`, `xrLocateSpace`, and related poses to cancel
 physical simulator movement. It does not implement frame synthesis, depth reprojection,
 or optical flow. Its `.cs` files are C# IPC declarations, not compute shaders.
@@ -247,7 +247,7 @@ MIT notices, so reuse must preserve the per-file licenses.
 
 ### OpenVR 2.18.4 native motion submission
 
-Current `/mnt/android/openvr` headers provide a native SteamVR path:
+Current `openvr` headers provide a native SteamVR path:
 
 - `VRTextureWithMotion_t`, extending pose + color + depth with a motion-vector texture and
   application-space delta.

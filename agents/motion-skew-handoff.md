@@ -296,7 +296,7 @@ more indirect lens-parameter search above.
   without another geometry guess. Default mode 5 is native 4896x2448, so its stock
   window/viewport/render-target sizes should already match.
 - Openhouse demonstrates the same architecture: its stock-device proxy delegates every
-  component unchanged (`/mnt/android/openhouse/src/openvr/stock_hmd.cpp` L504).
+  component unchanged (`openhouse/src/openvr/stock_hmd.cpp` L504).
 - If the A/B removes the skew, keep full delegation for native modes. For lower modes,
   use a forwarding display that keeps custom `GetWindowBounds`,
   `GetRecommendedRenderTargetSize`, and `GetEyeOutputViewport`, but delegates
